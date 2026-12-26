@@ -1,0 +1,527 @@
+package avro
+
+import jsontree
+import octets
+import std.text
+import vec
+
+struct parser {
+    out Schema
+    tree jsontree.Document
+    // Holds the types with a name.
+    names vec.Map<usize>
+    // Holds the values of the fields for when they are missing, and the fields.
+    values vec.Vec<jsontree.Node>
+    owners vec.Words
+    depth usize
+    wrong String
+
+    fn fail(&self, reason String) usize {
+        if self.wrong == "" {
+            self.wrong = text.Copy(reason)
+        }
+        0
+    }
+
+    fn put(&self, of usize, column usize, value usize) void {
+        self.out.types.Set(of, column, u64.From(value))
+    }
+
+    fn add(&self, code u64) usize {
+        const of = self.out.types.Add()
+        self.out.types.Set(of, 0, code)
+        of
+    }
+
+    // Keeps a text and returns its number.
+    fn keep(&self, word String) usize {
+        self.out.texts.Push(text.Copy(word))
+        self.out.texts.Len()
+    }
+
+    fn textOf(self, node jsontree.Node, name String) String {
+        const found = self.tree.Field(node, name) else {
+            return ""
+        }
+        const word = self.tree.AsString(found) else {
+            return ""
+        }
+        word
+    }
+
+    fn numberOf(self, node jsontree.Node, name String) Option<usize> {
+        const found = self.tree.Field(node, name) else {
+            return .None
+        }
+        const number = self.tree.AsInteger(found) else {
+            return .None
+        }
+        if number < 0 || number > 1073741824 return .None
+        .Some(usize.From(octets.Unsigned(number)))
+    }
+
+    // Reads a type. `space` is the part of names that goes without saying.
+    fn read(&self, node jsontree.Node, space String) usize {
+        if self.wrong != "" return 0
+        if self.depth > 100 return self.fail("the schema nests too deep")
+        self.depth += 1
+        const kind = self.tree.Kind(node)
+        var of usize = 0
+        if kind == .String {
+            const word = self.tree.AsString(node) else {
+                return self.fail("a name is not a text")
+            }
+            of = self.known(word, space)
+        }
+        if kind == .List {
+            of = self.union(node, space)
+        }
+        if kind == .Map {
+            of = self.described(node, space)
+        }
+        if kind != .String && kind != .List && kind != .Map {
+            of = self.fail("a type is a text, a list or a map")
+        }
+        self.depth -= 1
+        of
+    }
+
+    // Returns the type that a word means.
+    fn known(&self, word String, space String) usize {
+        const code = codeOf(word)
+        if code < 8 return self.add(code)
+        const name = fullName(word, space)
+        const found = self.names.At(name, same) else {
+            return self.fail("the type \"" + name + "\" is not known")
+        }
+        found
+    }
+
+    fn union(&self, node jsontree.Node, space String) usize {
+        const of = self.add(13)
+        const count = self.tree.Len(node)
+        const start = self.out.kids.Len()
+        self.out.kids.Resize(start + count, 0)
+        self.put(of, 2, start)
+        self.put(of, 3, count)
+        if count == 0 return self.fail("a union needs a type")
+        var seen = vec.NewMap<usize>()
+        var place usize = 0
+        while place < count {
+            const item = self.tree.Item(node, place) else {
+                return 0
+            }
+            const kid = self.read(item, space)
+            if self.wrong != "" return 0
+            if self.out.code(kid) == 13 {
+                return self.fail("a union holds no other union")
+            }
+            const name = self.out.nameOf(kid)
+            if seen.Has(name) {
+                return self.fail("a union has \"" + name + "\" twice")
+            }
+            discard seen.Set($name, 1)
+            self.out.kids.Set(start + place, u64.From(kid))
+            place += 1
+        }
+        of
+    }
+
+    // Reads a type that is a map.
+    fn described(&self, node jsontree.Node, space String) usize {
+        const kind = self.tree.Field(node, "type") else {
+            return self.fail("a type has no field \"type\"")
+        }
+        if self.tree.Kind(kind) != .String return self.read(kind, space)
+        const word = self.textOf(node, "type")
+        var code = codeOf(word)
+        if word == "error" {
+            code = 12
+        }
+        if code < 8 {
+            const of = self.add(code)
+            self.meaning(node, of)
+            return of
+        }
+        if code == 10 || code == 11 return self.group(node, space, code)
+        if code == 8 || code == 9 || code == 12 {
+            return self.named(node, space, code)
+        }
+        self.known(word, space)
+    }
+
+    fn group(&self, node jsontree.Node, space String, code u64) usize {
+        const key = "items" if code == 10 else "values"
+        const inner = self.tree.Field(node, key) else {
+            return self.fail("there is no \"" + key + "\"")
+        }
+        const of = self.add(code)
+        const start = self.out.kids.Len()
+        self.out.kids.Push(0)
+        self.put(of, 2, start)
+        self.put(of, 3, 1)
+        const kid = self.read(inner, space)
+        self.out.kids.Set(start, u64.From(kid))
+        of
+    }
+
+    // Keeps what a value means beside what it is.
+    fn meaning(&self, node jsontree.Node, of usize) void {
+        const word = self.textOf(node, "logicalType")
+        if word == "" return
+        const code = self.out.code(of)
+        if word == "decimal" {
+            const precision = self.numberOf(node, "precision") else {
+                return
+            }
+            var scale usize = 0
+            match self.numberOf(node, "scale") {
+                Some(number): {
+                    scale = number
+                }
+                None: {}
+            }
+            // What makes no sense is as if it were not there.
+            const isFine = code == 6 || code == 8
+            if !isFine || precision == 0 || scale > precision return
+            self.put(of, 6, precision)
+            self.put(of, 7, scale)
+        }
+        const number = self.keep(word)
+        self.put(of, 5, number)
+    }
+
+    fn named(&self, node jsontree.Node, space String, code u64) usize {
+        const short = self.textOf(node, "name")
+        var inner = text.Copy(space)
+        match self.tree.Field(node, "namespace") {
+            Some(found): {
+                inner = self.textOf(node, "namespace")
+            }
+            None: {}
+        }
+        const name = fullName(short, inner)
+        if !isFullName(name) {
+            return self.fail("\"" + name + "\" is no name")
+        }
+        if codeOf(name) < 14 || self.names.Has(name) {
+            return self.fail("the name \"" + name + "\" is taken")
+        }
+        const of = self.add(code)
+        discard self.names.Set(text.Copy(name), of)
+        const number = self.keep(name)
+        self.put(of, 1, number)
+        self.others(node, of, spaceOf(name))
+        self.meaning(node, of)
+        if code == 8 {
+            const size = self.numberOf(node, "size") else {
+                return self.fail("\"" + name + "\" has no size")
+            }
+            self.put(of, 4, size)
+            return of
+        }
+        if code == 9 {
+            self.symbols(node, of)
+            return of
+        }
+        self.record(node, of, spaceOf(name))
+        of
+    }
+
+    // Keeps the other names of a type.
+    fn others(&self, node jsontree.Node, of usize, space String) void {
+        const start = self.out.kids.Len()
+        const count = self.aliases(node, space, true)
+        self.put(of, 8, start)
+        self.put(of, 9, count)
+    }
+
+    // Keeps the list `aliases` and returns its length.
+    fn aliases(&self, node jsontree.Node, space String, isFull bool) usize {
+        const list = self.tree.Field(node, "aliases") else {
+            return 0
+        }
+        const count = self.tree.Len(list)
+        var place usize = 0
+        while place < count {
+            var word = self.textAt(list, place)
+            if isFull {
+                word = fullName(word, space)
+            }
+            const number = self.keep(word)
+            self.out.kids.Push(u64.From(number))
+            place += 1
+        }
+        count
+    }
+
+    fn textAt(self, list jsontree.Node, place usize) String {
+        const item = self.tree.Item(list, place) else {
+            return ""
+        }
+        const word = self.tree.AsString(item) else {
+            return ""
+        }
+        word
+    }
+
+    fn symbols(&self, node jsontree.Node, of usize) void {
+        const list = self.tree.Field(node, "symbols") else {
+            discard self.fail("an enum has no symbols")
+            return
+        }
+        const count = self.tree.Len(list)
+        self.put(of, 2, self.out.kids.Len())
+        var seen = vec.NewMap<usize>()
+        var place usize = 0
+        while place < count {
+            const word = self.textAt(list, place)
+            if !isName(word) || seen.Has(word) {
+                discard self.fail("the symbol \"" + word + "\" is wrong")
+                return
+            }
+            const number = self.keep(word)
+            self.out.kids.Push(u64.From(number))
+            place += 1
+            self.put(of, 3, place)
+            discard seen.Set($word, 1)
+        }
+        const usual = self.textOf(node, "default")
+        if usual == "" return
+        const found = self.out.symbolOf(of, usual)
+        if found == count {
+            discard self.fail("there is no symbol \"" + usual + "\"")
+            return
+        }
+        self.put(of, 10, found + 1)
+    }
+
+    fn record(&self, node jsontree.Node, of usize, space String) void {
+        const list = self.tree.Field(node, "fields") else {
+            discard self.fail("a record has no fields")
+            return
+        }
+        const count = self.tree.Len(list)
+        // They stay together, whatever records are inside.
+        const start = self.out.fields.Len()
+        var place usize = 0
+        while place < count {
+            discard self.out.fields.Add()
+            place += 1
+        }
+        self.put(of, 2, start)
+        self.put(of, 3, count)
+        var seen = vec.NewMap<usize>()
+        place = 0
+        while place < count && self.wrong == "" {
+            const item = self.tree.Item(list, place) else {
+                return
+            }
+            const name = self.textOf(item, "name")
+            if !isName(name) || seen.Has(name) {
+                discard self.fail("the field \"" + name + "\" is wrong")
+                return
+            }
+            self.field(item, start + place, name, space)
+            discard seen.Set($name, 1)
+            place += 1
+        }
+    }
+
+    fn field(
+        &self,
+        node jsontree.Node,
+        row usize,
+        name String,
+        space String
+    ) void {
+        const kind = self.tree.Field(node, "type") else {
+            discard self.fail("the field \"" + name + "\" has no type")
+            return
+        }
+        const number = self.keep(name)
+        self.out.fields.Set(row, 0, u64.From(number))
+        const of = self.typeOf(node, kind, space)
+        self.out.fields.Set(row, 1, u64.From(of))
+        const start = self.out.kids.Len()
+        const count = self.aliases(node, space, false)
+        self.out.fields.Set(row, 5, u64.From(start))
+        self.out.fields.Set(row, 6, u64.From(count))
+        const usual = self.tree.Field(node, "default") else {
+            return
+        }
+        self.values.Push(usual)
+        self.owners.Push(u64.From(row))
+    }
+
+    fn typeOf(
+        &self,
+        node jsontree.Node,
+        kind jsontree.Node,
+        space String
+    ) usize {
+        if self.isFlat(kind) return self.described(node, space)
+        self.read(kind, space)
+    }
+
+    // Some write the meaning next to the word of a plain type.
+    fn isFlat(self, kind jsontree.Node) bool {
+        const word = self.tree.AsString(kind) else {
+            return false
+        }
+        codeOf(word) < 8
+    }
+
+    // Writes the values for missing fields. All types are known now, but a
+    // value may need another one, so this goes on as long as something works
+    // out.
+    fn finish(&self) void {
+        const count = self.values.Len()
+        var left = count
+        while left > 0 && self.wrong == "" {
+            const before = left
+            var fault = ""
+            var at usize = 0
+            while at < count {
+                const reason = self.usual(at)
+                if reason == "" {
+                    left -= 1
+                }
+                if reason != "" && reason != "done" {
+                    fault = reason
+                }
+                at += 1
+            }
+            if left == before {
+                discard self.fail(fault)
+            }
+        }
+    }
+
+    // Writes one value and returns what is wrong, or that it was done before.
+    fn usual(&self, at usize) String {
+        const row = usize.From(self.owners.At(at))
+        if self.out.fields.At(row, 2) == 1 return "done"
+        const value = self.values.At(at, sameNode) else {
+            return ""
+        }
+        const of = usize.From(self.out.fields.At(row, 1))
+        var into = octets.New()
+        const fault = fill(self.out, self.tree, value, of, 0, &into)
+        if fault != "" {
+            const number = usize.From(self.out.fields.At(row, 0))
+            return "the default of \"" + self.out.word(number) + "\": " + fault
+        }
+        const start = self.out.defaults.Len()
+        self.out.defaults.Add(into)
+        self.out.fields.Set(row, 2, 1)
+        self.out.fields.Set(row, 3, u64.From(start))
+        self.out.fields.Set(row, 4, u64.From(self.out.defaults.Len()))
+        ""
+    }
+}
+
+fn same(value usize) usize {
+    value
+}
+
+fn sameNode(node jsontree.Node) jsontree.Node {
+    node
+}
+
+fn fullName(name String, space String) String {
+    if space == "" || text.Contains(name, ".") return text.Copy(name)
+    space + "." + name
+}
+
+// Returns what a name has before its last dot.
+fn spaceOf(name String) String {
+    const data = octets.FromText(name)
+    var at = data.Len()
+    while at > 0 {
+        at -= 1
+        if data.At(at) == 46 {
+            const out = data.Part(0, at).Text() else {
+                return ""
+            }
+            return out
+        }
+    }
+    ""
+}
+
+// Returns what a name has after its last dot.
+fn shortName(name String) String {
+    const space = spaceOf(name)
+    if space == "" return text.Copy(name)
+    const data = octets.FromText(name)
+    const start = usize.From(text.ByteLen(space)) + 1
+    const out = data.Part(start, data.Len()).Text() else {
+        return ""
+    }
+    out
+}
+
+fn isLetter(code u64) bool {
+    code == 95 || (code >= 65 && code <= 90) || (code >= 97 && code <= 122)
+}
+
+fn isDigit(code u64) bool {
+    code >= 48 && code <= 57
+}
+
+fn isName(name String) bool {
+    const data = octets.FromText(name)
+    if data.Len() == 0 || !isLetter(data.At(0)) return false
+    var at usize = 1
+    while at < data.Len() {
+        const code = data.At(at)
+        if !isLetter(code) && !isDigit(code) return false
+        at += 1
+    }
+    true
+}
+
+fn isFullName(name String) bool {
+    var rest = text.Copy(name)
+    while rest != "" {
+        if !isName(shortName(rest)) return false
+        const space = spaceOf(rest)
+        if space == "" return !text.Contains(rest, ".")
+        rest = space
+    }
+    false
+}
+
+// Reads a schema, which is JSON or the word of a plain kind, such as `long`.
+// The error tells what is wrong with it.
+fn Parse(source String) Result<Schema, String> {
+    if codeOf(source) < 8 return Parse("\"" + source + "\"")
+    const document = jsontree.Parse(source) else reason {
+        return .Err("schema: " + reason)
+    }
+    const root = document.Root()
+    var from = parser {
+        out = Schema {
+            types = vec.NewRows(11)
+            kids = vec.NewWords()
+            fields = vec.NewRows(7)
+            texts = vec.New<String>()
+            defaults = octets.New()
+            root = 0
+            source = text.Copy(source)
+        }
+        tree = document
+        names = vec.NewMap<usize>()
+        values = vec.New<jsontree.Node>()
+        owners = vec.NewWords()
+        depth = 0
+        wrong = ""
+    }
+    const top = from.read(root, "")
+    from.out.root = top
+    from.finish()
+    if from.wrong != "" return .Err("schema: " + from.wrong)
+    const parser { out tree names values owners depth wrong } = from
+    .Ok(out)
+}

@@ -1,0 +1,307 @@
+package avro
+
+import decimal
+import jsontree
+import octets
+import std.fs
+import std.text
+
+fn parsed(source String) Schema {
+    const out = Parse(source) else reason {
+        panic(reason)
+    }
+    out
+}
+
+fn nextLine(data octets.Octets, &at usize) String {
+    const end = data.Find(10, at) else {
+        panic("the line does not end")
+    }
+    const out = data.Part(at, end).Text() else {
+        panic("the line is not a text")
+    }
+    at = end + 1
+    out
+}
+
+fn isSame(left String, right String) bool {
+    const one = jsontree.Parse(left) else {
+        return false
+    }
+    const two = jsontree.Parse(right) else {
+        return false
+    }
+    one.Same(one.Root(), two, two.Root())
+}
+
+fn shown(&decoder Decoder, data octets.Octets) String {
+    const node = decoder.Read(data) else reason {
+        return reason
+    }
+    const out = decoder.Values.JSON(node) else reason {
+        return reason
+    }
+    out
+}
+
+fn hexed(result Result<octets.Octets, String>) String {
+    match result {
+        Ok(data): data.Hex()
+        Err(reason): text.Copy(reason)
+    }
+}
+
+fn bytesFrom(hex String) octets.Octets {
+    const out = octets.FromHex(hex) else {
+        panic("this is not hexadecimal")
+    }
+    out
+}
+
+test "values are those of another program" {
+    const source = fs.ReadBytesSync("testdata/cases.txt", 8388608) else {
+        panic("there are no cases")
+    }
+    const data = octets.FromBytes(source)
+    var at usize = 0
+    while at < data.Len() {
+        const schema = parsed(nextLine(data, &at))
+        const value = bytesFrom(nextLine(data, &at))
+        const wanted = nextLine(data, &at)
+        expect(schema.Canonical() == nextLine(data, &at))
+        var mark = octets.New()
+        mark.PushLittle(schema.Fingerprint(), 8)
+        expect(mark.Hex() == nextLine(data, &at))
+        var decoder = NewDecoder(schema)
+        expect(isSame(shown(&decoder, value), wanted))
+        var encoder = NewEncoder(schema)
+        encoder.Value(decoder.Values, decoder.Values.Root())
+        const again = encoder.Finish() else reason {
+            panic(reason)
+        }
+        expect(isSame(shown(&decoder, again), wanted))
+        var cut usize = 0
+        while cut < value.Len() {
+            // Each part of a value is an error, or a value of its own.
+            const part = shown(&decoder, value.Part(0, cut))
+            expect(part != "")
+            cut += 1
+        }
+    }
+}
+
+fn person() Schema {
+    parsed(
+        "{\"type\":\"record\",\"name\":\"Person\"," +
+        "\"namespace\":\"org.example\"," +
+        "\"fields\":[{\"name\":\"name\",\"type\":\"string\"}," +
+        "{\"name\":\"age\",\"type\":[\"null\",\"int\"],\"default\":null}," +
+        "{\"name\":\"tags\"," +
+        "\"type\":{\"type\":\"array\",\"items\":\"string\"}," +
+        "\"default\":[\"new\"]}]}"
+    )
+}
+
+test "records are written in any order" {
+    var to = NewEncoder(person())
+    to.StartMap()
+    to.Key("age")
+    to.Integer(36)
+    to.Key("name")
+    to.Text("Ada")
+    to.End()
+    // The name, the second type of the union with 36, and a list with "new".
+    expect(hexed(to.Finish()) == "06416461" + "0248" + "02066e657700")
+    to.StartMap()
+    to.Key("age")
+    to.Null()
+    to.End()
+    const fault = "org.example.Person needs the field \"name\""
+    expect(hexed(to.Finish()) == fault)
+    to.StartMap()
+    to.Key("name")
+    to.Integer(1)
+    expect(hexed(to.Finish()) == "name: string is wanted, not long")
+}
+
+test "new schemas read old values" {
+    const old = parsed(
+        "{\"type\":\"record\",\"name\":\"R\",\"fields\":[" +
+        "{\"name\":\"a\",\"type\":\"int\"}," +
+        "{\"name\":\"b\",\"type\":\"string\"}," +
+        "{\"name\":\"c\",\"type\":{\"type\":\"enum\",\"name\":\"E\"," +
+        "\"symbols\":[\"X\",\"Y\"]}}]}"
+    )
+    const now = parsed(
+        "{\"type\":\"record\",\"name\":\"R\",\"fields\":[" +
+        "{\"name\":\"c\",\"type\":{\"type\":\"enum\",\"name\":\"E\"," +
+        "\"symbols\":[\"X\",\"Z\"],\"default\":\"Z\"}}," +
+        "{\"name\":\"z\",\"type\":[\"null\",\"double\"],\"aliases\":[\"a\"]}," +
+        "{\"name\":\"d\",\"type\":{\"type\":\"map\",\"values\":\"long\"}," +
+        "\"default\":{\"k\":5}}]}"
+    )
+    expect(Gap(old, now) == "")
+    expect(Gap(now, old) != "")
+    var decoder = NewDecoderAs(old, now)
+    const value = bytesFrom("06" + "0268" + "02")
+    expect(isSame(
+            shown(&decoder, value),
+            "{\"c\":\"Z\",\"z\":3.0,\"d\":{\"k\":5}}"
+        ))
+}
+
+test "damaged values are errors" {
+    var decoder = NewDecoder(parsed("{\"type\":\"array\",\"items\":\"null\"}"))
+    // A list with a very large count of nothing.
+    const many = shown(&decoder, bytesFrom("feffffffffffffffff0100"))
+    expect(text.Contains(many, "too many empty values"))
+    const plain = parsed("int")
+    var small = NewDecoder(plain)
+    const large = shown(&small, bytesFrom("8080808010"))
+    expect(text.Contains(large, "too large"))
+    const long = shown(&small, bytesFrom("0202"))
+    expect(long == "byte 1: the value ends before the bytes")
+    var tree = NewDecoder(parsed(
+            "{\"type\":\"record\",\"name\":\"T\",\"fields\":[" +
+            "{\"name\":\"t\",\"type\":[\"null\",\"T\"]}]}"
+        ))
+    var deep = octets.New()
+    deep.Resize(1000, 2)
+    deep.Push(0)
+    expect(text.Contains(shown(&tree, deep), "nest too deep"))
+}
+
+test "wrong schemas are errors" {
+    const bad = [
+        "", "{}", "\"Foo\"", "[\"int\",\"int\"]", "[[\"int\"]]", "[]",
+        "{\"type\":\"enum\",\"name\":\"E\",\"symbols\":[\"a\",\"a\"]}",
+        "{\"type\":\"fixed\",\"name\":\"F\"}", "{\"type\":\"array\"}",
+        "{\"type\":\"record\",\"name\":\"1\",\"fields\":[]}",
+        "{\"type\":\"record\",\"name\":\"R\",\"fields\":[{\"name\":\"a\"," +
+        "\"type\":\"int\",\"default\":\"x\"}]}"
+    ]
+    for source in bad {
+        match Parse(source) {
+            Ok(schema): panic(source)
+            Err(reason): expect(text.StartsWith(reason, "schema: "))
+        }
+    }
+}
+
+test "exact numbers stay exact" {
+    var to = NewEncoder(parsed(
+            "{\"type\":\"bytes\",\"logicalType\":\"decimal\"," +
+            "\"precision\":5,\"scale\":2}"
+        ))
+    var decoder = NewDecoder(to.schema)
+    const good = ["0.00", "1.27", "1.28", "-1.28", "-1.29", "999.99"]
+    for word in good {
+        const number = decimal.Parse(word) else {
+            panic(word)
+        }
+        to.Decimal(number)
+        const data = to.Finish() else reason {
+            panic(reason)
+        }
+        const node = decoder.Read(data) else reason {
+            panic(reason)
+        }
+        const back = decoder.Values.AsDecimal(node) else {
+            panic("there is no number")
+        }
+        expect(back.Text() == word)
+    }
+    for word in ["1.234", "1000.00"] {
+        const number = decimal.Parse(word) else {
+            panic(word)
+        }
+        to.Decimal(number)
+        expect(text.StartsWith(hexed(to.Finish()), word + " has too many"))
+    }
+}
+
+fn copied(codec Codec) String {
+    var file = NewFile(person(), codec)
+    file.Block = 200
+    file.SetNote("who", octets.FromText("me"))
+    var at i64 = 0
+    while at < 100 {
+        file.Values.StartMap()
+        file.Values.Key("name")
+        file.Values.Text("somebody")
+        file.Values.Key("age")
+        file.Values.Integer(at)
+        file.Values.End()
+        const next = file.Next()
+        next else reason {
+            return reason
+        }
+        // A value that is wrong leaves no trace.
+        file.Values.Bool(true)
+        match file.Next() {
+            Ok: {
+                return "a wrong value was taken"
+            }
+            Err(reason): expect(reason != "")
+        }
+        at += 1
+    }
+    var data = file.Take()
+    const rest = file.Finish() else reason {
+        return reason
+    }
+    data.Add(rest)
+    summed($data)
+}
+
+// Adds up the ages in a file.
+fn summed($data octets.Octets) String {
+    const opened = Open($data) else reason {
+        return reason
+    }
+    var file = opened
+    var sum i64 = 0
+    while true {
+        const isThere = file.Next() else reason {
+            return reason
+        }
+        if !isThere break
+        const age = file.Values.Field(file.Values.Root(), "age") else {
+            return "there is no age"
+        }
+        const number = file.Values.AsInteger(age) else {
+            return "the age is no number"
+        }
+        sum += number
+    }
+    const note = file.Note("who") else {
+        return "there is no note"
+    }
+    expect(note.Len() == 2 && sum == 4950)
+    ""
+}
+
+test "files keep values" {
+    const all = [Codec.Plain, .Deflate, .Snappy, .Zstandard]
+    for codec in all {
+        expect(copied(codec) == "")
+    }
+    expect(summed($octets.FromText("Obj")) != "")
+}
+
+test "messages tell their schema" {
+    const schema = parsed("\"long\"")
+    const value = bytesFrom("02")
+    const sealed = Seal(schema, value)
+    const message = Unseal(sealed) else {
+        panic("there is no message")
+    }
+    expect(message.Schema == schema.Fingerprint())
+    expect(message.Content.Equal(value))
+    const labeled = Label(258, value)
+    expect(labeled.Hex() == "000000010202")
+    const second = Unlabel(labeled) else {
+        panic("there is no message")
+    }
+    expect(second.Schema == 258 && Unseal(labeled).IsNone())
+}

@@ -1,0 +1,419 @@
+package avro
+
+import crc
+import flate
+import octets
+import snappy
+import std.bytes
+import std.format
+import std.text
+import vec
+import zstd
+
+// Tells how the values in a file are made small.
+enum Codec {
+    // Not at all.
+    Plain
+    // With Deflate, which every program knows.
+    Deflate
+    // With Snappy, which is fast.
+    Snappy
+    // With Zstandard, which is small and fast.
+    Zstandard
+}
+
+fn codecName(codec Codec) String {
+    match codec {
+        Plain: "null"
+        Deflate: "deflate"
+        Snappy: "snappy"
+        Zstandard: "zstandard"
+    }
+}
+
+fn codecOf(name String) Option<Codec> {
+    const all = [Codec.Plain, .Deflate, .Snappy, .Zstandard]
+    for one in all {
+        if name == codecName(one) return .Some(one)
+    }
+    if name == "" return .Some(.Plain)
+    .None
+}
+
+fn packed(codec Codec, data octets.Octets) Result<octets.Octets, String> {
+    match codec {
+        Plain: .Ok(data.Copy())
+        Deflate: deflated(data)
+        Snappy: {
+            var out = snappy.CompressBlock(data)
+            out.PushBig(crc.Sum(data, crc.CRC32()), 4)
+            .Ok(out)
+        }
+        Zstandard: .Ok(zstd.Compress(data, .Good))
+    }
+}
+
+fn deflated(data octets.Octets) Result<octets.Octets, String> {
+    const level = flate.DefaultCompression()
+    const out = flate.Compress(.Raw, level, data.Bytes()) else reason {
+        return .Err(flate.Describe(reason))
+    }
+    .Ok(octets.FromBytes(out))
+}
+
+fn unpacked(
+    codec Codec,
+    data octets.Octets,
+    limit usize
+) Result<octets.Octets, String> {
+    match codec {
+        Plain: .Ok(data.Copy())
+        Deflate: inflated(data, limit)
+        Snappy: unsnapped(data, limit)
+        Zstandard: zstd.Decompress(data, limit)
+    }
+}
+
+fn inflated(
+    data octets.Octets,
+    limit usize
+) Result<octets.Octets, String> {
+    const most = u64.From(limit)
+    const out = flate.Decompress(.Raw, data.Bytes(), most) else reason {
+        return .Err(flate.Describe(reason))
+    }
+    .Ok(octets.FromBytes(out))
+}
+
+fn unsnapped(
+    data octets.Octets,
+    limit usize
+) Result<octets.Octets, String> {
+    if data.Len() < 4 return .Err("the check is missing")
+    const end = data.Len() - 4
+    const out = snappy.DecompressBlock(data.Part(0, end), limit) else reason {
+        return .Err(reason)
+    }
+    if crc.Sum(out, crc.CRC32()) != data.Big(end, 4) {
+        return .Err("the check is wrong")
+    }
+    .Ok(out)
+}
+
+// Reads a file of values, one after another. The file has its schema with it.
+struct File {
+    // Holds the value that was read last.
+    Values Values
+    // Holds how many bytes a block of values may have, 256 MB when nobody says
+    // otherwise.
+    Limit usize
+    plan plan
+    written Schema
+    codec Codec
+    notes vec.Map<octets.Octets>
+    data octets.Octets
+    at usize
+    left i64
+    sync octets.Octets
+
+    // Returns the schema that the values were written with.
+    fn Schema(self) Schema {
+        self.written.Copy()
+    }
+
+    // Returns what the file has under a name besides its values, or nothing.
+    fn Note(self, name String) Option<octets.Octets> {
+        self.notes.At(name, fn(note octets.Octets) octets.Octets {
+            note.Copy()
+        })
+    }
+
+    // Reads the next value and tells whether there was one. It is in `Values`
+    // until the next call.
+    fn Next(&self) Result<bool, String> {
+        while self.left == 0 {
+            if self.at == self.data.Len() return .Ok(false)
+            const fault = self.block()
+            if fault != "" {
+                const place = format.U64(u64.From(self.at))
+                return .Err("the block at byte " + place + ": " + fault)
+            }
+        }
+        const size = self.Values.data.Len()
+        const fault = self.Values.run(self.plan, self.Values.at, size)
+        if fault != "" return .Err(fault)
+        self.left -= 1
+        if self.left == 0 && self.Values.at < size {
+            return .Err("a block has more than its values")
+        }
+        .Ok(true)
+    }
+
+    // Reads a block and returns what is wrong.
+    fn block(&self) String {
+        var from = octets.Read(self.data.Part(self.at, self.headEnd()))
+        const count = countIn(&from) else {
+            return "there is no count"
+        }
+        const size = countIn(&from) else {
+            return "there is no size"
+        }
+        const start = self.at + from.Position()
+        const room = self.data.Len() - start
+        if size > room || room - size < 16 return "the file ends too early"
+        const end = start + size
+        if !self.data.Holds(self.sync, end) return "its end is not marked"
+        const inner = self.data.Part(start, end)
+        const content = unpacked(self.codec, inner, self.Limit) else reason {
+            return reason
+        }
+        if count == 0 && !content.IsEmpty() return "it has bytes but no values"
+        self.Values.data = content
+        self.Values.at = 0
+        self.left = octets.Signed(u64.From(count))
+        self.at = end + 16
+        ""
+    }
+
+    // The two numbers at the start of a block have 20 bytes at most.
+    fn headEnd(self) usize {
+        if self.data.Len() - self.at < 20 return self.data.Len()
+        self.at + 20
+    }
+}
+
+fn countIn(&from octets.Reader) Option<usize> {
+    const word = from.Varint() else {
+        return .None
+    }
+    const count = octets.UnZigZag(word)
+    if count < 0 return .None
+    .Some(usize.From(octets.Unsigned(count)))
+}
+
+// Reads the notes at the start of a file.
+fn notesIn(
+    &from octets.Reader
+) Option<vec.Map<octets.Octets>> {
+    var out = vec.NewMap<octets.Octets>()
+    while true {
+        const word = from.Varint() else {
+            return .None
+        }
+        const count = octets.UnZigZag(word)
+        if count == 0 break
+        if count < 0 {
+            // The size of all comes next.
+            const size = from.Varint() else {
+                return .None
+            }
+        }
+        // Each note takes two bytes at least, so this ends with the file.
+        var left = count
+        while left != 0 {
+            left = left + 1 if left < 0 else left - 1
+            const length = countIn(&from) else {
+                return .None
+            }
+            const name = from.Text(length) else {
+                return .None
+            }
+            const size = countIn(&from) else {
+                return .None
+            }
+            const note = from.Take(size) else {
+                return .None
+            }
+            discard out.Set($name, $note)
+        }
+    }
+    .Some(out)
+}
+
+fn noteText(notes vec.Map<octets.Octets>, name String) String {
+    const note = notes.At(name, fn(one octets.Octets) octets.Octets {
+        one.Copy()
+    }) else {
+        return ""
+    }
+    const word = note.Text() else {
+        return ""
+    }
+    word
+}
+
+// Opens a file of values.
+fn Open($data octets.Octets) Result<File, String> {
+    open($data, .None)
+}
+
+// Opens a file of values and reads them as another schema wants them, in the
+// way of `NewDecoderAs`.
+fn OpenAs($data octets.Octets, wanted Schema) Result<File, String> {
+    open($data, .Some(wanted.Copy()))
+}
+
+fn open(
+    $data octets.Octets,
+    $wanted Option<Schema>
+) Result<File, String> {
+    const magic = octets.FromText("Obj")
+    if !data.Holds(magic, 0) || data.Len() < 4 || data.At(3) != 1 {
+        return .Err("this is not a file of values")
+    }
+    var from = octets.Read(data.Copy())
+    discard from.Skip(4)
+    const notes = notesIn(&from) else {
+        return .Err("the start of the file is damaged")
+    }
+    const sync = from.Take(16) else {
+        return .Err("the start of the file is damaged")
+    }
+    const source = noteText(notes, "avro.schema")
+    const written = Parse(source) else reason {
+        return .Err(reason)
+    }
+    const name = noteText(notes, "avro.codec")
+    const codec = codecOf(name) else {
+        return .Err("the codec \"" + name + "\" is not known")
+    }
+    const wish = wanted else {
+        written.Copy()
+    }
+    .Ok(File {
+        Values = newValues(wish)
+        Limit = 268435456
+        plan = planFor(written, wish)
+        written = written
+        codec = codec
+        notes = notes
+        data = data
+        at = from.Position()
+        left = 0
+        sync = sync
+    })
+}
+
+// Writes a file of values, one after another. Write each with `Values` and call
+// `Next` after it.
+struct FileWriter {
+    // Writes the next value.
+    Values Encoder
+    // Holds how many bytes a block of values gets before the next one begins,
+    // 64 KB when nobody says otherwise.
+    Block usize
+    codec Codec
+    notes vec.Map<octets.Octets>
+    sync octets.Octets
+    out octets.Octets
+    count usize
+    start usize
+    hasHead bool
+
+    // Adds a note about the file. This is only possible before the first
+    // `Take`. Names that start with `avro.` belong to the format.
+    fn SetNote(&self, name String, value octets.Octets) void {
+        if self.hasHead {
+            panic("a note comes before the values")
+        }
+        if text.StartsWith(name, "avro.") {
+            panic("a note must not start with \"avro.\"")
+        }
+        discard self.notes.Set(text.Copy(name), value.Copy())
+    }
+
+    // Ends a value. When something is wrong with it, it is left out and the
+    // error tells why.
+    fn Next(&self) Result<void, String> {
+        const fault = self.Values.fault()
+        if fault != "" {
+            self.Values.reset(self.start)
+            return .Err(fault)
+        }
+        self.start = self.Values.out.Len()
+        self.Values.reset(self.start)
+        self.count += 1
+        if self.start < self.Block return .Ok
+        self.close()
+    }
+
+    // Writes the values that wait as a block.
+    fn close(&self) Result<void, String> {
+        self.head()
+        if self.count == 0 return .Ok
+        const data = packed(self.codec, self.Values.out) else reason {
+            return .Err(reason)
+        }
+        const count = self.count
+        pushSize(&self.out, count)
+        pushSize(&self.out, data.Len())
+        self.out.Add(data)
+        self.out.Add(self.sync)
+        self.Values.reset(0)
+        self.count = 0
+        self.start = 0
+        .Ok
+    }
+
+    fn head(&self) void {
+        if self.hasHead return
+        self.hasHead = true
+        self.out.AddText("Obj")
+        self.out.Push(1)
+        const count = self.notes.Len()
+        pushSize(&self.out, count)
+        var all = octets.New()
+        self.notes.Each(fn(
+                name String,
+                note octets.Octets
+            ) void capture(&all) {
+                pushSize(&all, usize.From(text.ByteLen(name)))
+                all.AddText(name)
+                pushSize(&all, note.Len())
+                all.Add(note)
+            })
+        self.out.Add(all)
+        self.out.Push(0)
+        self.out.Add(self.sync)
+    }
+
+    // Returns the bytes that are ready and forgets them, to write large files
+    // piece by piece.
+    fn Take(&self) octets.Octets {
+        const out = self.out.Copy()
+        self.out.Clear()
+        out
+    }
+
+    // Ends the file and returns the bytes that were not taken yet.
+    fn Finish(&self) Result<octets.Octets, String> {
+        const closed = self.close()
+        closed else reason {
+            return .Err(reason)
+        }
+        .Ok(self.Take())
+    }
+}
+
+// Begins a file of values that a schema describes.
+fn NewFile(schema Schema, codec Codec) FileWriter {
+    var notes = vec.NewMap<octets.Octets>()
+    const source = octets.FromText(schema.Source())
+    discard notes.Set("avro.schema", $source)
+    const name = octets.FromText(codecName(codec))
+    discard notes.Set("avro.codec", $name)
+    const mark = bytes.Random(16) else {
+        panic("the system gives no random bytes")
+    }
+    FileWriter {
+        Values = NewEncoder(schema)
+        Block = 65536
+        codec = codec
+        notes = notes
+        sync = octets.FromBytes(mark)
+        out = octets.New()
+        count = 0
+        start = 0
+        hasHead = false
+    }
+}

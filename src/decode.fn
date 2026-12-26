@@ -1,0 +1,350 @@
+package avro
+
+import octets
+import reals
+import std.format
+import std.text
+
+methods Values {
+    fn fail(&self, reason String) usize {
+        if self.wrong == "" {
+            const place = format.U64(u64.From(self.at))
+            self.wrong = "byte " + place + ": " + reason
+            if self.isExtra {
+                self.wrong = "a default: " + reason
+            }
+        }
+        // No loop goes on without bytes.
+        self.at = self.end
+        0
+    }
+
+    fn start(&self, from usize, end usize) void {
+        self.nodes.Truncate(0)
+        self.kids.Resize(0, 0)
+        self.pile.Resize(0, 0)
+        self.extra.Clear()
+        self.at = from
+        self.end = end
+        self.isExtra = false
+        self.depth = 0
+        self.empty = 0
+        self.wrong = ""
+    }
+
+    // Reads one value where the last one ended, and returns what is wrong.
+    fn run(&self, plan plan, from usize, end usize) String {
+        self.start(from, end)
+        const node = self.step(plan, plan.root)
+        self.root = node
+        if self.wrong == "" return ""
+        const fault = text.Copy(self.wrong)
+        self.nodes.Truncate(0)
+        const none = self.nodes.Add()
+        self.nodes.Set(none, 0, u64.From(self.schema.types.Len() - 1))
+        self.root = none
+        fault
+    }
+
+    // Returns what sets the places in `extra` apart from the others.
+    fn shift(self) usize {
+        if self.isExtra return farAway()
+        0
+    }
+
+    fn short(&self) usize {
+        self.fail("the bytes end too early")
+    }
+
+    fn byte(&self) u64 {
+        if self.at >= self.end {
+            discard self.fail("the bytes end too early")
+            return 0
+        }
+        const at = self.at
+        self.at += 1
+        if self.isExtra return self.extra.At(at)
+        self.data.At(at)
+    }
+
+    fn long(&self) i64 {
+        var out u64 = 0
+        var shift u64 = 0
+        while shift < 64 {
+            const one = self.byte()
+            if shift == 63 && one > 1 {
+                discard self.fail("the number is too large")
+                return 0
+            }
+            out = out | ((one & 127) << shift)
+            if one < 128 return octets.UnZigZag(out)
+            shift += 7
+        }
+        0
+    }
+
+    fn size(&self) usize {
+        const count = self.long()
+        if count < 0 return self.fail("a length is below zero")
+        const size = usize.From(octets.Unsigned(count))
+        if size > self.end - self.at return self.short()
+        size
+    }
+
+    fn add(&self, of u64, first u64, second u64) usize {
+        const node = self.nodes.Add()
+        self.nodes.Set(node, 0, of)
+        self.nodes.Set(node, 1, first)
+        self.nodes.Set(node, 2, second)
+        node
+    }
+
+    fn stretch(&self, of u64, size usize) usize {
+        if size > self.end - self.at return self.short()
+        if size == 0 {
+            self.nothing()
+        }
+        const from = u64.From(self.at + self.shift())
+        self.at += size
+        self.add(of, from, from + u64.From(size))
+    }
+
+    fn step(&self, plan plan, step usize) usize {
+        const what = plan.steps.At(step, 0)
+        const of = plan.steps.At(step, 1)
+        if what < 6 || what == 15 return self.plain(what, of)
+        if what == 6 || what == 7 return self.stretch(of, self.size())
+        if what == 8 return self.stretch(of, plan.at(step, 4))
+        if what == 14 return self.fail(plan.reason(step))
+        if what == 9 return self.symbol(plan, step)
+        if self.depth >= 200 return self.fail("the values nest too deep")
+        self.depth += 1
+        const node = self.group(plan, step, what)
+        self.depth -= 1
+        node
+    }
+
+    fn group(&self, plan plan, step usize, what u64) usize {
+        if what == 12 return self.record(plan, step)
+        if what < 12 return self.list(plan, step, what == 11)
+        const branch = self.long()
+        const count = octets.Signed(plan.steps.At(step, 3))
+        if branch < 0 || branch >= count {
+            return self.fail("the union has no such type")
+        }
+        const place = usize.From(octets.Unsigned(branch))
+        self.step(plan, plan.kid(step, place))
+    }
+
+    // Counts a value that took no bytes. A few bytes could tell of any number
+    // of these.
+    fn nothing(&self) void {
+        self.empty += 1
+        if self.empty > 1048576 {
+            discard self.fail("there are too many empty values")
+        }
+    }
+
+    fn plain(&self, what u64, of u64) usize {
+        if what == 0 {
+            self.nothing()
+            return self.add(of, 0, 0)
+        }
+        if what == 1 {
+            const value = self.byte()
+            if value > 1 return self.fail("this is neither true nor false")
+            return self.add(of, value, 0)
+        }
+        if what == 4 return self.add(of, self.real(4), 0)
+        if what == 5 return self.add(of, self.real(8), 0)
+        const value = self.long()
+        if what == 2 && !isSmall(value) {
+            return self.fail("the number is too large")
+        }
+        if what == 15 return self.add(of, self.widened(of, value), 0)
+        self.add(of, octets.Unsigned(value), 0)
+    }
+
+    // Returns the bits of a whole number that becomes real.
+    fn widened(self, of u64, value i64) u64 {
+        const bits = reals.Bits(reals.Of(value))
+        if self.schema.code(usize.From(of)) == 5 return bits
+        octets.Widened(octets.Single(bits), 8, 23)
+    }
+
+    fn real(&self, size usize) u64 {
+        if self.end - self.at < size {
+            discard self.fail("the bytes end too early")
+            return 0
+        }
+        var bits u64 = 0
+        if self.isExtra {
+            bits = self.extra.Little(self.at, size)
+        } else {
+            bits = self.data.Little(self.at, size)
+        }
+        self.at += size
+        if size == 8 return bits
+        octets.Widened(bits, 8, 23)
+    }
+
+    fn symbol(&self, plan plan, step usize) usize {
+        const place = self.long()
+        if place < 0 || place >= octets.Signed(plan.steps.At(step, 3)) {
+            return self.fail("there is no such symbol")
+        }
+        const found = plan.kid(step, usize.From(octets.Unsigned(place)))
+        if found == 0 return self.fail(plan.reason(step))
+        self.add(plan.steps.At(step, 1), u64.From(found - 1), 0)
+    }
+
+    // Forgets what a field held that nobody wants.
+    fn skip(&self, plan plan, step usize) void {
+        const nodes = self.nodes.Len()
+        const kids = self.kids.Len()
+        discard self.step(plan, step)
+        self.nodes.Truncate(nodes)
+        self.kids.Resize(kids, 0)
+    }
+
+    fn record(&self, plan plan, step usize) usize {
+        const slots = self.kids.Len()
+        const count = plan.at(step, 3)
+        self.kids.Resize(slots + plan.at(step, 5), 0)
+        const from = self.at
+        var place usize = 0
+        while place < count && self.wrong == "" {
+            const inner = plan.kid(step, place * 2)
+            const target = plan.kid(step, place * 2 + 1)
+            place += 1
+            if target == 0 {
+                self.skip(plan, inner)
+                continue
+            }
+            const node = self.step(plan, inner)
+            self.kids.Set(slots + target - 1, u64.From(node))
+        }
+        if self.at == from {
+            self.nothing()
+        }
+        self.missing(plan, step, slots)
+        self.add(plan.steps.At(step, 1), u64.From(slots), 0)
+    }
+
+    // Reads the values of the fields that were not written.
+    fn missing(&self, plan plan, step usize, slots usize) void {
+        const first = plan.at(step, 3) * 2
+        const count = plan.kid(step, first)
+        const of = plan.at(step, 1)
+        var at usize = 0
+        while at < count && self.wrong == "" {
+            const place = plan.kid(step, first + 1 + at * 2)
+            const inner = plan.kid(step, first + 2 + at * 2)
+            const node = self.usual(plan, inner, of, place)
+            self.kids.Set(slots + place, u64.From(node))
+            at += 1
+        }
+    }
+
+    fn usual(&self, plan plan, step usize, of usize, place usize) usize {
+        const at = self.at
+        const end = self.end
+        const wasExtra = self.isExtra
+        self.at = self.extra.Len()
+        self.isExtra = true
+        discard self.schema.addUsual(of, place, &self.extra)
+        self.end = self.extra.Len()
+        const node = self.step(plan, step)
+        self.isExtra = wasExtra
+        self.end = end
+        self.at = at
+        node
+    }
+
+    fn list(&self, plan plan, step usize, isMap bool) usize {
+        const inner = plan.kid(step, 0)
+        const bottom = self.pile.Len()
+        var count usize = 0
+        var left = self.block()
+        while left > 0 && self.wrong == "" {
+            if isMap {
+                const size = self.size()
+                const shift = self.shift()
+                self.pile.Push(u64.From(self.at + shift))
+                self.at += size
+                self.pile.Push(u64.From(self.at + shift))
+            }
+            const node = self.step(plan, inner)
+            self.pile.Push(u64.From(node))
+            count += 1
+            left -= 1
+            if left == 0 {
+                left = self.block()
+            }
+        }
+        const start = self.kids.Len()
+        var at = bottom
+        while at < self.pile.Len() {
+            self.kids.Push(self.pile.At(at))
+            at += 1
+        }
+        self.pile.Resize(bottom, 0)
+        const of = plan.steps.At(step, 1)
+        self.add(of, u64.From(start), u64.From(count))
+    }
+
+    // Returns how many values come next.
+    fn block(&self) i64 {
+        const count = self.long()
+        if count >= 0 return count
+        // The size of the block follows, for those who want to jump over it.
+        discard self.long()
+        const least i64 = -4611686018427387904
+        if count < least {
+            discard self.fail("a list is too long")
+            return 0
+        }
+        0 - count
+    }
+}
+
+// Reads values that were written with a schema.
+struct Decoder {
+    // Holds the last value that was read.
+    Values Values
+    plan plan
+
+    // Reads a value, which replaces the last one. The bytes must hold nothing
+    // else. The error tells at which byte it is.
+    fn Read(&self, data octets.Octets) Result<Node, String> {
+        self.Values.data.Clear()
+        self.Values.data.Add(data)
+        const fault = self.Values.run(self.plan, 0, data.Len())
+        if fault != "" return .Err(fault)
+        if self.Values.at < data.Len() {
+            const place = format.U64(u64.From(self.Values.at))
+            return .Err("byte " + place + ": the value ends before the bytes")
+        }
+        .Ok(self.Values.Root())
+    }
+}
+
+// Makes a decoder for what was written with a schema.
+fn NewDecoder(schema Schema) Decoder {
+    Decoder {
+        Values = newValues(schema)
+        plan = planFor(schema, schema)
+    }
+}
+
+// Makes a decoder that turns what was written with one schema into what another
+// one wants. Fields that are not wanted are left out, those that were not
+// written get the value that the wanted schema has for them, and numbers become
+// wider. Values that cannot be turned are errors when they come. `Gap` tells
+// before whether there may be any.
+fn NewDecoderAs(written Schema, wanted Schema) Decoder {
+    Decoder {
+        Values = newValues(wanted)
+        plan = planFor(written, wanted)
+    }
+}

@@ -1,0 +1,317 @@
+package avro
+
+import bigint
+import decimal
+import jsontree
+import octets
+import reals
+import vec
+
+// Names a value among those that were read.
+struct Node {
+    index usize
+}
+
+// Holds a value that was read, with all that it has inside. Reading the next
+// one replaces it.
+//
+// Each value is a row of `nodes`: its type and two numbers. They are the bits
+// of a number, the start and the end of a text, or the first of the kids and
+// their count.
+struct Values {
+    schema Schema
+    data octets.Octets
+    // Holds the values of fields that were not written. Places in it count from
+    // `far`.
+    extra octets.Octets
+    nodes vec.Rows
+    kids vec.Words
+    pile vec.Words
+    root usize
+    // Tells where reading goes on, and where it has to end.
+    at usize
+    end usize
+    isExtra bool
+    depth usize
+    // Counts the values that took no bytes.
+    empty usize
+    wrong String
+
+    // Returns the outermost value.
+    fn Root(self) Node {
+        Node { index = self.root }
+    }
+
+    fn part(self, node Node, column usize) usize {
+        usize.From(self.nodes.At(node.index, column))
+    }
+
+    fn code(self, node Node) u64 {
+        self.schema.code(self.part(node, 0))
+    }
+
+    // Tells what a value is.
+    fn Kind(self, node Node) Kind {
+        kindOf(self.code(node))
+    }
+
+    // Returns the whole name of the record, the list of words or the fixed
+    // bytes that a value is, and else the word for its kind.
+    fn Name(self, node Node) String {
+        self.schema.nameOf(self.part(node, 0))
+    }
+
+    // Returns what a value means beside what it is, such as `timestamp-millis`
+    // or `uuid`, or nothing.
+    fn Meaning(self, node Node) String {
+        self.schema.word(self.schema.at(self.part(node, 0), 5))
+    }
+
+    // Counts the values of a list, a map or a record.
+    fn Len(self, node Node) usize {
+        const code = self.code(node)
+        if code == 12 return self.schema.at(self.part(node, 0), 3)
+        if code == 10 || code == 11 return self.part(node, 2)
+        0
+    }
+
+    // Returns a value of a list or a map, or a field of a record, by its place,
+    // counted from zero.
+    fn Item(self, node Node, place usize) Option<Node> {
+        if place >= self.Len(node) return .None
+        .Some(self.kid(node, place))
+    }
+
+    fn kid(self, node Node, place usize) Node {
+        const start = self.part(node, 1)
+        if self.code(node) != 11 return self.inner(start + place)
+        self.inner(start + place * 3 + 2)
+    }
+
+    fn inner(self, at usize) Node {
+        Node { index = usize.From(self.kids.At(at)) }
+    }
+
+    // Finds a field of a record or a value of a map.
+    fn Field(self, node Node, name String) Option<Node> {
+        const code = self.code(node)
+        if code == 12 {
+            const place = self.schema.placeOf(self.part(node, 0), name)
+            if place == self.Len(node) return .None
+            return .Some(self.kid(node, place))
+        }
+        if code != 11 return .None
+        const wanted = octets.FromText(name)
+        var place usize = 0
+        while place < self.Len(node) {
+            if self.key(node, place).Equal(wanted) {
+                return .Some(self.kid(node, place))
+            }
+            place += 1
+        }
+        .None
+    }
+
+    fn key(self, node Node, place usize) octets.Octets {
+        const start = self.part(node, 1) + place * 3
+        self.piece(
+            usize.From(self.kids.At(start)),
+            usize.From(self.kids.At(start + 1))
+        )
+    }
+
+    // Returns the name of a field of a record or of a value of a map by its
+    // place, or nothing when there is none.
+    fn NameAt(self, node Node, place usize) String {
+        if place >= self.Len(node) return ""
+        if self.code(node) == 12 {
+            const of = self.part(node, 0)
+            return self.schema.word(self.schema.field(of, place, 0))
+        }
+        if self.code(node) != 11 return ""
+        const word = self.key(node, place).Text() else {
+            return ""
+        }
+        word
+    }
+
+    // Visits the values of a list, a map or a record.
+    fn Each(self, node Node, visit fn(Node) void) void {
+        var place usize = 0
+        while place < self.Len(node) {
+            visit(self.kid(node, place))
+            place += 1
+        }
+    }
+
+    // Tells whether there is nothing, as unions with `null` have it.
+    fn IsNull(self, node Node) bool {
+        self.code(node) == 0
+    }
+
+    // Returns true or false.
+    fn AsBool(self, node Node) Option<bool> {
+        if self.code(node) != 1 return .None
+        .Some(self.nodes.At(node.index, 1) == 1)
+    }
+
+    // Returns a whole number.
+    fn AsInteger(self, node Node) Option<i64> {
+        const code = self.code(node)
+        if code != 2 && code != 3 return .None
+        .Some(octets.Signed(self.nodes.At(node.index, 1)))
+    }
+
+    // Returns a real number, or a whole one as a real one.
+    fn AsFloat(self, node Node) Option<f64> {
+        const code = self.code(node)
+        const bits = self.nodes.At(node.index, 1)
+        if code == 4 || code == 5 return .Some(reals.FromBits(bits))
+        if code != 2 && code != 3 return .None
+        .Some(reals.Of(octets.Signed(bits)))
+    }
+
+    // Returns a text, or the word that a symbol is. There is none when the
+    // bytes are not UTF-8.
+    fn AsText(self, node Node) Option<String> {
+        const code = self.code(node)
+        if code == 9 {
+            const place = self.part(node, 1)
+            const of = self.part(node, 0)
+            return .Some(self.schema.word(self.schema.kid(of, place)))
+        }
+        if code != 7 return .None
+        self.piece(self.part(node, 1), self.part(node, 2)).Text()
+    }
+
+    // Returns the bytes of a value of that kind or of a text.
+    fn AsBytes(self, node Node) Option<octets.Octets> {
+        const code = self.code(node)
+        if code < 6 || code > 8 return .None
+        .Some(self.piece(self.part(node, 1), self.part(node, 2)))
+    }
+
+    // Returns an exact number with the places that the schema gives it.
+    fn AsDecimal(self, node Node) Option<decimal.Decimal> {
+        const of = self.part(node, 0)
+        if self.schema.at(of, 6) == 0 return .None
+        const data = self.AsBytes(node) else {
+            return .None
+        }
+        var digits = bigint.FromBytes(data)
+        if data.Len() > 0 && data.At(0) > 127 {
+            const one = bigint.FromU64(1)
+            digits = digits.Sub(one.ShiftLeft(data.Len() * 8))
+        }
+        .Some(decimal.New(digits, self.schema.at(of, 7)))
+    }
+
+    fn piece(self, start usize, end usize) octets.Octets {
+        const far = farAway()
+        if start >= far return self.extra.Part(start - far, end - far)
+        self.data.Part(start, end)
+    }
+
+    // Returns a value as JSON. Bytes are texts whose signs stand for one each,
+    // and so are the numbers that JSON does not know.
+    fn JSON(self, node Node) Result<String, String> {
+        var to = jsontree.NewWriter()
+        self.write(node, &to)
+        to.Finish()
+    }
+
+    fn write(self, node Node, &to jsontree.Writer) void {
+        const code = self.code(node)
+        if code == 0 {
+            to.Null()
+            return
+        }
+        if code == 1 {
+            to.Bool(self.nodes.At(node.index, 1) == 1)
+            return
+        }
+        if code < 6 {
+            self.writeNumber(node, &to)
+            return
+        }
+        if code < 10 {
+            self.writeWord(node, &to)
+            return
+        }
+        if code == 10 {
+            to.StartList()
+        } else {
+            to.StartMap()
+        }
+        var place usize = 0
+        while place < self.Len(node) {
+            if code != 10 {
+                to.Key(self.NameAt(node, place))
+            }
+            self.write(self.kid(node, place), &to)
+            place += 1
+        }
+        to.End()
+    }
+
+    fn writeNumber(self, node Node, &to jsontree.Writer) void {
+        const bits = self.nodes.At(node.index, 1)
+        if self.code(node) < 4 {
+            to.Integer(octets.Signed(bits))
+            return
+        }
+        const size = bits & 0x7FFFFFFFFFFFFFFF
+        if size < 0x7FF0000000000000 {
+            to.Float(reals.FromBits(bits))
+            return
+        }
+        if size > 0x7FF0000000000000 {
+            to.String("NaN")
+            return
+        }
+        to.String("Infinity" if size == bits else "-Infinity")
+    }
+
+    fn writeWord(self, node Node, &to jsontree.Writer) void {
+        match self.AsText(node) {
+            Some(word): {
+                to.String(word)
+                return
+            }
+            None: {}
+        }
+        const data = self.AsBytes(node) else {
+            return
+        }
+        to.String(wordFor(data))
+    }
+}
+
+// Returns the place that the bytes in `extra` start at.
+fn farAway() usize {
+    4611686018427387904
+}
+
+fn newValues(schema Schema) Values {
+    var nodes = vec.NewRows(3)
+    // There is always a value, even before the first one is read.
+    discard nodes.Add()
+    var types = schema.Copy()
+    const nothing = types.types.Add()
+    nodes.Set(0, 0, u64.From(nothing))
+    Values {
+        schema = types
+        data = octets.New()
+        extra = octets.New()
+        nodes = nodes
+        kids = vec.NewWords()
+        pile = vec.NewWords()
+        root = 0
+        at = 0
+        end = 0
+        isExtra = false
+        depth = 0
+        empty = 0
+        wrong = ""
+    }
+}

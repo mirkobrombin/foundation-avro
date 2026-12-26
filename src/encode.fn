@@ -1,0 +1,532 @@
+package avro
+
+import bigint
+import decimal
+import octets
+import reals
+import std.text
+import vec
+
+// Writes values as a schema wants them, step by step: `StartMap`, `Key` and
+// `End` for records and maps, `StartList` and `End` for lists, and a method for
+// each plain value. The fields of a record may come in any order, and those
+// that are missing take what the schema has for them. A value for a union takes
+// the type that suits it best, unless `Choose` names another one. What is wrong
+// is told at the end, by `Finish`.
+//
+// Each list, map or record that is open is a row of `open`: its type, where it
+// starts, how many values it has, where its places are in `spans` and the
+// field that comes next, counted from one. Records have the start, counted from
+// one, and the end of each field there.
+struct Encoder {
+    schema Schema
+    out octets.Octets
+    open vec.Rows
+    spans vec.Words
+    // Holds the place of the type that was chosen for a union, from one.
+    choice usize
+    isDone bool
+    wrong String
+    // Hold what comes, to find the type of a union that it fits.
+    number i64
+    word String
+
+    fn fail(&self, reason String) usize {
+        if self.wrong == "" {
+            self.wrong = text.Copy(reason)
+        }
+        self.schema.types.Len()
+    }
+
+    fn top(self, column usize) usize {
+        usize.From(self.open.At(self.open.Len() - 1, column))
+    }
+
+    fn setTop(&self, column usize, value usize) void {
+        self.open.Set(self.open.Len() - 1, column, u64.From(value))
+    }
+
+    // Returns the type of what comes next.
+    fn next(&self) usize {
+        if self.wrong != "" return self.schema.types.Len()
+        if self.open.IsEmpty() {
+            if self.isDone return self.fail("there is a value too many")
+            return self.schema.root
+        }
+        const of = self.top(0)
+        const code = self.schema.code(of)
+        if code == 10 return self.schema.kid(of, 0)
+        const place = self.top(4)
+        if place == 0 {
+            return self.fail(self.schema.nameOf(of) + " needs a key")
+        }
+        if code == 11 return self.schema.kid(of, 0)
+        self.schema.field(of, place - 1, 1)
+    }
+
+    // Finds the type for a value that may have one of these kinds, the best one
+    // first, and writes which type of a union it is.
+    fn target(&self, kinds [u64]) usize {
+        const of = self.next()
+        const none = self.schema.types.Len()
+        if of == none return none
+        if self.schema.code(of) != 13 {
+            for kind in kinds {
+                if self.isFit(of, kind) return of
+            }
+            return self.fail(self.where() + self.schema.nameOf(of) +
+                " is wanted, not " + wordOf(kinds[0]))
+        }
+        const count = self.schema.at(of, 3)
+        for kind in kinds {
+            var place usize = 0
+            while place < count {
+                const kid = self.schema.kid(of, place)
+                const isMeant = self.choice == 0 || self.choice == place + 1
+                place += 1
+                if !isMeant || !self.isFit(kid, kind) continue
+                self.choice = 0
+                pushSize(&self.out, place - 1)
+                return kid
+            }
+        }
+        self.fail(self.where() + "no type of the union is " + wordOf(kinds[0]))
+    }
+
+    fn isFit(self, of usize, kind u64) bool {
+        if self.schema.code(of) != kind return false
+        if kind == 2 return isSmall(self.number)
+        if kind == 8 {
+            return octets.Unsigned(self.number) == self.schema.types.At(of, 4)
+        }
+        if kind != 9 return true
+        self.schema.symbolOf(of, self.word) < self.schema.at(of, 3)
+    }
+
+    // Returns the field that is written now, for an error.
+    fn where(self) String {
+        if self.open.IsEmpty() return ""
+        const of = self.top(0)
+        const place = self.top(4)
+        if self.schema.code(of) != 12 || place == 0 return ""
+        self.schema.word(self.schema.field(of, place - 1, 0)) + ": "
+    }
+
+    // Counts a value that was written.
+    fn done(&self) void {
+        if self.open.IsEmpty() {
+            self.isDone = true
+            return
+        }
+        const place = self.top(4)
+        if self.schema.code(self.top(0)) == 12 {
+            const at = self.top(3) + (place - 1) * 2 + 1
+            self.spans.Set(at, u64.From(self.out.Len()))
+        }
+        self.setTop(4, 0)
+        self.setTop(2, self.top(2) + 1)
+    }
+
+    // Names the type of a union for the next value, such as `string` or
+    // `org.example.User`.
+    fn Choose(&self, name String) void {
+        const of = self.next()
+        if of == self.schema.types.Len() return
+        if self.schema.code(of) != 13 {
+            discard self.fail(self.where() + "there is no union")
+            return
+        }
+        self.prefer(of, name)
+        if self.choice == 0 {
+            discard self.fail(self.where() + "the union has no " + name)
+        }
+    }
+
+    // Takes the type of a union that has a name, if there is one.
+    fn prefer(&self, of usize, name String) void {
+        var place usize = 0
+        while place < self.schema.at(of, 3) {
+            const kid = self.schema.kid(of, place)
+            place += 1
+            if self.schema.nameOf(kid) == name {
+                self.choice = place
+                return
+            }
+        }
+    }
+
+    // Writes nothing, where the schema has `null`.
+    fn Null(&self) void {
+        const kind u64 = 0
+        if self.target([kind]) == self.schema.types.Len() return
+        self.done()
+    }
+
+    // Writes true or false.
+    fn Bool(&self, value bool) void {
+        const kind u64 = 1
+        if self.target([kind]) == self.schema.types.Len() return
+        self.out.Push(1 if value else 0)
+        self.done()
+    }
+
+    // Writes a whole number. It becomes a real one when the schema wants that.
+    fn Integer(&self, value i64) void {
+        self.number = value
+        const kind u64 = 3
+        const of = self.target([kind, 2, 5, 4])
+        if of == self.schema.types.Len() return
+        const code = self.schema.code(of)
+        if code < 4 {
+            pushLong(&self.out, value)
+        } else {
+            pushReal(&self.out, reals.Of(value), code == 4)
+        }
+        self.done()
+    }
+
+    // Writes a real number.
+    fn Float(&self, value f64) void {
+        const kind u64 = 5
+        const of = self.target([kind, 4])
+        if of == self.schema.types.Len() return
+        const isSingle = self.schema.code(of) == 4
+        pushReal(&self.out, value, isSingle)
+        self.done()
+    }
+
+    // Writes a text, or a symbol where the schema has a list of them.
+    fn Text(&self, value String) void {
+        self.word = text.Copy(value)
+        const kind u64 = 7
+        const of = self.target([kind, 9])
+        if of == self.schema.types.Len() return
+        if self.schema.code(of) == 9 {
+            const place = self.schema.symbolOf(of, value)
+            pushSize(&self.out, place)
+        } else {
+            pushSize(&self.out, usize.From(text.ByteLen(value)))
+            self.out.AddText(value)
+        }
+        self.done()
+    }
+
+    // Writes bytes. Where the schema tells their count, it has to be right.
+    fn Bytes(&self, value octets.Octets) void {
+        self.number = octets.Signed(u64.From(value.Len()))
+        const kind u64 = 6
+        const of = self.target([kind, 8])
+        if of == self.schema.types.Len() return
+        if self.schema.code(of) == 6 {
+            pushSize(&self.out, value.Len())
+        }
+        self.out.Add(value)
+        self.done()
+    }
+
+    // Writes an exact number, where the schema has bytes that mean one. It must
+    // not have more places nor digits than the schema allows.
+    fn Decimal(&self, value decimal.Decimal) void {
+        const of = self.decimalType()
+        if of == self.schema.types.Len() return
+        const scale = self.schema.at(of, 7)
+        const exact = value.Round(scale, .Down)
+        if !exact.Equal(value) {
+            discard self.fail(self.where() + value.Text() +
+                " has too many places")
+            return
+        }
+        const digits = exact.Digits()
+        const written = digits.Abs().Text()
+        if usize.From(text.ByteLen(written)) > self.schema.at(of, 6) {
+            discard self.fail(self.where() + value.Text() +
+                " has too many digits")
+            return
+        }
+        var size = digits.Bits() / 8 + 1
+        const isFixed = self.schema.code(of) == 8
+        if isFixed {
+            if size > self.schema.at(of, 4) {
+                discard self.fail(self.where() + value.Text() + " is too large")
+                return
+            }
+            size = self.schema.at(of, 4)
+        } else {
+            pushSize(&self.out, size)
+        }
+        self.out.Add(complement(digits, size))
+        self.done()
+    }
+
+    // Finds the type of a decimal number, also in a union.
+    fn decimalType(&self) usize {
+        const of = self.next()
+        const none = self.schema.types.Len()
+        if of == none return none
+        if self.schema.at(of, 6) > 0 return of
+        if self.schema.code(of) == 13 {
+            var place usize = 0
+            while place < self.schema.at(of, 3) {
+                const kid = self.schema.kid(of, place)
+                if self.schema.at(kid, 6) > 0 {
+                    self.choice = 0
+                    pushSize(&self.out, place)
+                    return kid
+                }
+                place += 1
+            }
+        }
+        self.fail(self.where() + "there is no place for a decimal number")
+    }
+
+    // Starts a list. What comes until `End` belongs to it.
+    fn StartList(&self) void {
+        const kind u64 = 10
+        self.start([kind])
+    }
+
+    // Starts a record or a map. Until `End`, each value needs a `Key` before.
+    fn StartMap(&self) void {
+        const kind u64 = 12
+        self.start([kind, 11])
+    }
+
+    fn start(&self, kinds [u64]) void {
+        const of = self.target(kinds)
+        if of == self.schema.types.Len() return
+        const row = self.open.Add()
+        self.open.Set(row, 0, u64.From(of))
+        self.open.Set(row, 1, u64.From(self.out.Len()))
+        const spans = self.spans.Len()
+        self.open.Set(row, 3, u64.From(spans))
+        if self.schema.code(of) == 12 {
+            self.spans.Resize(spans + self.schema.at(of, 3) * 2, 0)
+        }
+    }
+
+    // Names the field of a record or the value of a map that comes next.
+    fn Key(&self, name String) void {
+        if self.wrong != "" return
+        if self.open.IsEmpty() {
+            discard self.fail("a key belongs to a record or a map")
+            return
+        }
+        const of = self.top(0)
+        const code = self.schema.code(of)
+        if code == 10 || self.top(4) > 0 {
+            discard self.fail("the key \"" + name + "\" has no place here")
+            return
+        }
+        if code == 11 {
+            pushSize(&self.out, usize.From(text.ByteLen(name)))
+            self.out.AddText(name)
+            self.setTop(4, 1)
+            return
+        }
+        const place = self.schema.placeOf(of, name)
+        if place == self.schema.at(of, 3) {
+            discard self.fail(self.schema.nameOf(of) + " has no field \"" +
+                name + "\"")
+            return
+        }
+        const at = self.top(3) + place * 2
+        if self.spans.At(at) > 0 {
+            discard self.fail("the field \"" + name + "\" is there twice")
+            return
+        }
+        self.spans.Set(at, u64.From(self.out.Len() + 1))
+        self.setTop(4, place + 1)
+    }
+
+    // Ends the list, map or record that was started last.
+    fn End(&self) void {
+        if self.wrong != "" return
+        if self.open.IsEmpty() || self.top(4) > 0 {
+            discard self.fail(self.where() + "there is nothing to end")
+            return
+        }
+        const of = self.top(0)
+        if self.schema.code(of) == 12 {
+            self.arrange(of)
+        } else {
+            self.count()
+        }
+        self.spans.Resize(self.top(3), 0)
+        self.open.Truncate(self.open.Len() - 1)
+        self.done()
+    }
+
+    // Puts the count before the values of a list or a map.
+    fn count(&self) void {
+        const count = self.top(2)
+        if count > 0 {
+            const start = self.top(1)
+            const rest = self.out.Part(start, self.out.Len())
+            self.out.Resize(start, 0)
+            pushSize(&self.out, count)
+            self.out.Add(rest)
+        }
+        self.out.Push(0)
+    }
+
+    // Puts the fields of a record in their order, with those that are missing.
+    fn arrange(&self, of usize) void {
+        const count = self.schema.at(of, 3)
+        const spans = self.top(3)
+        const start = self.top(1)
+        if self.isInOrder(spans, count, start) return
+        const rest = self.out.Part(start, self.out.Len())
+        self.out.Resize(start, 0)
+        var place usize = 0
+        while place < count {
+            const from = usize.From(self.spans.At(spans + place * 2))
+            const end = usize.From(self.spans.At(spans + place * 2 + 1))
+            if from > 0 {
+                self.out.AddPart(rest, from - 1 - start, end - start)
+            }
+            if from == 0 && !self.schema.addUsual(of, place, &self.out) {
+                const name = self.schema.word(self.schema.field(of, place, 0))
+                discard self.fail(self.schema.nameOf(of) +
+                    " needs the field \"" + name + "\"")
+                return
+            }
+            place += 1
+        }
+    }
+
+    fn isInOrder(self, spans usize, count usize, start usize) bool {
+        var last = start
+        var place usize = 0
+        while place < count {
+            const from = usize.From(self.spans.At(spans + place * 2))
+            if from != last + 1 return false
+            last = usize.From(self.spans.At(spans + place * 2 + 1))
+            place += 1
+        }
+        true
+    }
+
+    // Writes a value that was read, with all that it has inside.
+    fn Value(&self, from Values, node Node) void {
+        const code = from.code(node)
+        const of = self.next()
+        if of == self.schema.types.Len() return
+        if self.schema.code(of) == 13 {
+            self.prefer(of, from.Name(node))
+        }
+        if code > 9 {
+            self.group(from, node, code == 10)
+            return
+        }
+        if code == 0 {
+            self.Null()
+            return
+        }
+        if code == 1 {
+            self.Bool(from.nodes.At(node.index, 1) == 1)
+            return
+        }
+        if code < 6 {
+            self.numberOf(from, node)
+            return
+        }
+        match from.AsText(node) {
+            Some(word): {
+                self.Text(word)
+                return
+            }
+            None: {}
+        }
+        const data = from.AsBytes(node) else {
+            return
+        }
+        self.Bytes(data)
+    }
+
+    fn numberOf(&self, from Values, node Node) void {
+        match from.AsInteger(node) {
+            Some(number): {
+                self.Integer(number)
+                return
+            }
+            None: {}
+        }
+        const number = from.AsFloat(node) else {
+            return
+        }
+        self.Float(number)
+    }
+
+    fn group(&self, from Values, node Node, isList bool) void {
+        if isList {
+            self.StartList()
+        } else {
+            self.StartMap()
+        }
+        var place usize = 0
+        while place < from.Len(node) && self.wrong == "" {
+            if !isList {
+                self.Key(from.NameAt(node, place))
+            }
+            self.Value(from, from.kid(node, place))
+            place += 1
+        }
+        self.End()
+    }
+
+    // Returns the bytes of the value and leaves the encoder ready for the next
+    // one. The error tells what was wrong first.
+    fn Finish(&self) Result<octets.Octets, String> {
+        const fault = self.fault()
+        const out = self.out.Copy()
+        self.reset(0)
+        if fault != "" return .Err(fault)
+        .Ok(out)
+    }
+
+    fn fault(self) String {
+        if self.wrong != "" return text.Copy(self.wrong)
+        if !self.open.IsEmpty() return "a list, map or record is not ended"
+        if !self.isDone return "nothing is written"
+        ""
+    }
+
+    // Forgets what was written since a place.
+    fn reset(&self, start usize) void {
+        self.out.Resize(start, 0)
+        self.open.Truncate(0)
+        self.spans.Resize(0, 0)
+        self.choice = 0
+        self.isDone = false
+        self.wrong = ""
+    }
+}
+
+// Makes an encoder for a schema.
+fn NewEncoder(schema Schema) Encoder {
+    Encoder {
+        schema = schema.Copy()
+        out = octets.New()
+        open = vec.NewRows(5)
+        spans = vec.NewWords()
+        choice = 0
+        isDone = false
+        wrong = ""
+        number = 0
+        word = ""
+    }
+}
+
+// Writes a number in so many bytes, the highest first. Those below zero count
+// down from the highest.
+fn complement(value bigint.Int, size usize) octets.Octets {
+    var number = value.Copy()
+    if value.IsNegative() {
+        number = bigint.FromU64(1).ShiftLeft(size * 8).Add(value)
+    }
+    const short = number.Bytes()
+    var out = octets.New()
+    out.Resize(size - short.Len(), 0)
+    out.Add(short)
+    out
+}

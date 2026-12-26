@@ -1,0 +1,438 @@
+package avro
+
+import std.format
+import std.text
+import vec
+
+// Tells how to read what was written with one schema as another one wants it.
+//
+// Each step is a row: what to do, the type that comes out, the first of its
+// kids and their count, a size, and how many fields the record gets. What to do
+// is the number of the kind that was written. 14 stands for what cannot be
+// read, with the reason as its size, and 15 for whole numbers that become real.
+// The kids of a record are, for each field that was written, its step and the
+// place where it goes, counted from one. The fields that were not written come
+// after them: how many there are, and the place and the step of each.
+struct plan {
+    steps vec.Rows
+    kids vec.Words
+    reasons vec.Vec<String>
+    root usize
+
+    fn at(self, step usize, column usize) usize {
+        usize.From(self.steps.At(step, column))
+    }
+
+    fn kid(self, step usize, place usize) usize {
+        usize.From(self.kids.At(self.at(step, 2) + place))
+    }
+
+    fn reason(self, step usize) String {
+        const out = self.reasons.At(self.at(step, 4), copyText) else {
+            return ""
+        }
+        out
+    }
+}
+
+struct planner {
+    out plan
+    known vec.Map<usize>
+
+    fn add(&self, what u64, result usize) usize {
+        const step = self.out.steps.Add()
+        self.out.steps.Set(step, 0, what)
+        self.out.steps.Set(step, 1, u64.From(result))
+        step
+    }
+
+    fn set(&self, step usize, column usize, value usize) void {
+        self.out.steps.Set(step, column, u64.From(value))
+    }
+
+    fn fail(&self, reason String) usize {
+        const step = self.add(14, 0)
+        self.set(step, 4, self.out.reasons.Len())
+        self.out.reasons.Push(text.Copy(reason))
+        step
+    }
+
+    // Reserves places for kids, which stay together.
+    fn reserve(&self, step usize, count usize) usize {
+        const start = self.out.kids.Len()
+        self.out.kids.Resize(start + count, 0)
+        self.set(step, 2, start)
+        self.set(step, 3, count)
+        start
+    }
+
+    // Plans to read a type and to forget it.
+    fn skip(&self, from Schema, of usize) usize {
+        const name = "-" + format.U64(u64.From(of))
+        match self.known.At(name, same) {
+            Some(step): {
+                return step
+            }
+            None: {}
+        }
+        const code = from.code(of)
+        const step = self.add(code, 0)
+        discard self.known.Set($name, step)
+        self.set(step, 4, from.at(of, 4))
+        if code < 9 return step
+        const count = from.at(of, 3)
+        if code == 9 {
+            const start = self.reserve(step, count)
+            var place usize = 0
+            while place < count {
+                self.out.kids.Set(start + place, 1)
+                place += 1
+            }
+            return step
+        }
+        if code == 12 {
+            const start = self.reserve(step, count * 2 + 1)
+            self.set(step, 3, count)
+            var place usize = 0
+            while place < count {
+                const kid = self.skip(from, from.field(of, place, 1))
+                self.out.kids.Set(start + place * 2, u64.From(kid))
+                place += 1
+            }
+            return step
+        }
+        const start = self.reserve(step, count)
+        var place usize = 0
+        while place < count {
+            const kid = self.skip(from, from.kid(of, place))
+            self.out.kids.Set(start + place, u64.From(kid))
+            place += 1
+        }
+        step
+    }
+
+    // Plans to read a type as another one.
+    fn read(&self, from Schema, of usize, to Schema, want usize) usize {
+        const name = format.U64(u64.From(of)) + ":" +
+            format.U64(u64.From(want))
+        match self.known.At(name, same) {
+            Some(step): {
+                return step
+            }
+            None: {}
+        }
+        const code = from.code(of)
+        if code != 13 && to.code(want) == 13 {
+            const count = to.at(want, 3)
+            const place = branchFor(from, of, to, want)
+            if place < count return self.read(from, of, to, to.kid(want, place))
+            return self.fail(from.nameOf(of) + " is not in the union")
+        }
+        if code != 13 && likeness(from, of, to, want) == 0 {
+            const reason = from.nameOf(of) + " cannot be read as "
+            return self.fail(reason + to.nameOf(want))
+        }
+        const isWhole = code == 2 || code == 3
+        const isReal = to.code(want) == 4 || to.code(want) == 5
+        var what = code
+        if isWhole && isReal {
+            what = 15
+        }
+        const step = self.add(what, want)
+        discard self.known.Set($name, step)
+        self.set(step, 4, from.at(of, 4))
+        self.inside(step, from, of, to, want)
+        step
+    }
+
+    fn inside(
+        &self,
+        step usize,
+        from Schema,
+        of usize,
+        to Schema,
+        want usize
+    ) void {
+        const code = from.code(of)
+        if code < 9 return
+        if code == 9 {
+            self.symbols(step, from, of, to, want)
+            return
+        }
+        if code == 12 {
+            self.record(step, from, of, to, want)
+            return
+        }
+        const count = from.at(of, 3)
+        const start = self.reserve(step, count)
+        var place usize = 0
+        while place < count {
+            var inner = want
+            if code != 13 {
+                inner = to.kid(want, 0)
+            }
+            const kid = self.read(from, from.kid(of, place), to, inner)
+            self.out.kids.Set(start + place, u64.From(kid))
+            place += 1
+        }
+    }
+
+    fn symbols(
+        &self,
+        step usize,
+        from Schema,
+        of usize,
+        to Schema,
+        want usize
+    ) void {
+        const count = from.at(of, 3)
+        const start = self.reserve(step, count)
+        var place usize = 0
+        while place < count {
+            const word = from.word(from.kid(of, place))
+            const found = to.symbolOf(want, word)
+            // Zero stands for a symbol that is not known.
+            var symbol = to.at(want, 10)
+            if found < to.at(want, 3) {
+                symbol = found + 1
+            }
+            if symbol == 0 {
+                self.lose(step, word, to.nameOf(want))
+            }
+            self.out.kids.Set(start + place, u64.From(symbol))
+            place += 1
+        }
+    }
+
+    // Keeps the reason why a symbol cannot be read.
+    fn lose(&self, step usize, word String, name String) void {
+        self.set(step, 4, self.out.reasons.Len())
+        self.out.reasons.Push("\"" + word + "\" is not in " + name)
+    }
+
+    fn record(
+        &self,
+        step usize,
+        from Schema,
+        of usize,
+        to Schema,
+        want usize
+    ) void {
+        const count = from.at(of, 3)
+        const fields = to.at(want, 3)
+        const start = self.reserve(step, count * 2 + 1 + fields * 2)
+        self.set(step, 3, count)
+        self.set(step, 5, fields)
+        var seen = vec.NewWords()
+        seen.Resize(fields, 0)
+        var place usize = 0
+        while place < count {
+            const name = from.word(from.field(of, place, 0))
+            const found = fieldFor(to, want, name)
+            const row = start + place * 2
+            const kind = from.field(of, place, 1)
+            place += 1
+            if found == fields || seen.At(found) == 1 {
+                const kid = self.skip(from, kind)
+                self.out.kids.Set(row, u64.From(kid))
+                continue
+            }
+            seen.Set(found, 1)
+            const kid = self.read(from, kind, to, to.field(want, found, 1))
+            self.out.kids.Set(row, u64.From(kid))
+            self.out.kids.Set(row + 1, u64.From(found + 1))
+        }
+        const rest = self.missing(start + count * 2, seen, to, want)
+        if rest == "" return
+        // The whole record cannot be read.
+        self.out.steps.Set(step, 0, 14)
+        self.set(step, 4, self.out.reasons.Len())
+        self.out.reasons.Push($rest)
+    }
+
+    // Plans the fields that were not written, and returns what is wrong.
+    fn missing(
+        &self,
+        start usize,
+        seen vec.Words,
+        to Schema,
+        want usize
+    ) String {
+        var count usize = 0
+        var place usize = 0
+        while place < seen.Len() {
+            if seen.At(place) == 0 {
+                const name = to.word(to.field(want, place, 0))
+                if to.field(want, place, 2) == 0 {
+                    return "the field \"" + name + "\" was not written"
+                }
+                const kind = to.field(want, place, 1)
+                const step = self.usual(to, kind)
+                const row = start + 1 + count * 2
+                self.out.kids.Set(row, u64.From(place))
+                self.out.kids.Set(row + 1, u64.From(step))
+                count += 1
+            }
+            place += 1
+        }
+        self.out.kids.Set(start, u64.From(count))
+        ""
+    }
+
+    // Plans to read what the wanted schema itself has written.
+    fn usual(&self, to Schema, of usize) usize {
+        var inner = planner { out = newPlan() known = vec.NewMap<usize>() }
+        const root = inner.read(to, of, to, of)
+        self.join(inner.out, root)
+    }
+
+    // Takes over all steps of another plan.
+    fn join(&self, from plan, root usize) usize {
+        const steps = self.out.steps.Len()
+        const kids = self.out.kids.Len()
+        var step usize = 0
+        while step < from.steps.Len() {
+            const into = self.add(from.steps.At(step, 0), from.at(step, 1))
+            self.set(into, 2, from.at(step, 2) + kids)
+            self.set(into, 3, from.at(step, 3))
+            self.set(into, 4, from.at(step, 4))
+            self.set(into, 5, from.at(step, 5))
+            step += 1
+        }
+        var at usize = 0
+        while at < from.kids.Len() {
+            self.out.kids.Push(from.kids.At(at))
+            at += 1
+        }
+        step = 0
+        while step < from.steps.Len() {
+            self.shift(steps + step, steps)
+            step += 1
+        }
+        steps + root
+    }
+
+    // Lets the kids of a step that was taken over mean the new steps.
+    fn shift(&self, step usize, by usize) void {
+        const what = self.out.steps.At(step, 0)
+        if what < 10 || what > 13 return
+        const start = self.out.at(step, 2)
+        const width usize = 2 if what == 12 else 1
+        var place usize = 0
+        while place < self.out.at(step, 3) {
+            self.move(start + place * width, by)
+            place += 1
+        }
+    }
+
+    fn move(&self, at usize, by usize) void {
+        self.out.kids.Set(at, self.out.kids.At(at) + u64.From(by))
+    }
+}
+
+fn newPlan() plan {
+    plan {
+        steps = vec.NewRows(6)
+        kids = vec.NewWords()
+        reasons = vec.New<String>()
+        root = 0
+    }
+}
+
+fn planFor(from Schema, to Schema) plan {
+    var work = planner { out = newPlan() known = vec.NewMap<usize>() }
+    const root = work.read(from, from.root, to, to.root)
+    const planner { out known } = work
+    var done = out
+    done.root = root
+    done
+}
+
+// Finds the field that gets what was written under a name.
+fn fieldFor(to Schema, want usize, name String) usize {
+    const count = to.at(want, 3)
+    const found = to.placeOf(want, name)
+    if found < count return found
+    var place usize = 0
+    while place < count {
+        const start = to.field(want, place, 5)
+        if isAmong(to, start, to.field(want, place, 6), name) return place
+        place += 1
+    }
+    count
+}
+
+fn isAmong(to Schema, start usize, count usize, name String) bool {
+    var at usize = 0
+    while at < count {
+        if to.isWord(usize.From(to.kids.At(start + at)), name) return true
+        at += 1
+    }
+    false
+}
+
+// Finds the type of a union that suits best what was written.
+fn branchFor(from Schema, of usize, to Schema, want usize) usize {
+    const count = to.at(want, 3)
+    var best = 0
+    var out = count
+    var place usize = 0
+    while place < count {
+        const now = likeness(from, of, to, to.kid(want, place))
+        if now > best {
+            best = now
+            out = place
+        }
+        place += 1
+    }
+    out
+}
+
+// Tells how well a type fits what was written: 3 when it is the same, 2 when
+// only the first part of the name differs, 1 when it can become it, and 0 when
+// it cannot.
+fn likeness(from Schema, of usize, to Schema, want usize) i32 {
+    const code = from.code(of)
+    const wanted = to.code(want)
+    if code == wanted return kinship(from, of, to, want)
+    if code >= 2 && code < wanted && wanted < 6 return 1
+    const isWord = code == 6 || code == 7
+    if isWord && (wanted == 6 || wanted == 7) return 1
+    0
+}
+
+// Does the same for two types of one kind.
+fn kinship(from Schema, of usize, to Schema, want usize) i32 {
+    const code = from.code(of)
+    if code < 8 || code == 10 || code == 11 return 3
+    if code == 8 && from.at(of, 4) != to.at(want, 4) return 0
+    const name = from.nameOf(of)
+    if name == to.nameOf(want) return 3
+    if isAmong(to, to.at(want, 8), to.at(want, 9), name) return 2
+    if shortName(name) == shortName(to.nameOf(want)) return 2
+    0
+}
+
+// Tells why some of what one schema writes cannot be read with another one, or
+// nothing when all of it can. A program can check with it that a new schema
+// still suits old data.
+fn Gap(written Schema, wanted Schema) String {
+    const plan = planFor(written, wanted)
+    var step usize = 0
+    while step < plan.steps.Len() {
+        const what = plan.steps.At(step, 0)
+        const isLost = what == 9 && losesSymbol(plan, step)
+        if what == 14 || isLost return plan.reason(step)
+        step += 1
+    }
+    ""
+}
+
+fn losesSymbol(plan plan, step usize) bool {
+    var place usize = 0
+    while place < plan.at(step, 3) {
+        if plan.kid(step, place) == 0 return true
+        place += 1
+    }
+    false
+}

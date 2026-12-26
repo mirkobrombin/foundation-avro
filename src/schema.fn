@@ -1,0 +1,317 @@
+package avro
+
+import octets
+import std.concurrent
+import std.format
+import std.text
+import vec
+
+// Tells what a value is.
+enum Kind {
+    // Nothing.
+    Null
+    // True or false.
+    Bool
+    // A whole number of 32 bits.
+    Int
+    // A whole number of 64 bits.
+    Long
+    // A real number of 32 bits.
+    Float
+    // A real number of 64 bits.
+    Double
+    // Some bytes.
+    Bytes
+    // A text.
+    Text
+    // Bytes whose count the schema tells.
+    Fixed
+    // One of the words that the schema lists.
+    Symbol
+    // Values of the same kind, one after another.
+    List
+    // Values of the same kind under names.
+    Map
+    // The fields that the schema lists.
+    Record
+    // One of some kinds. Only schemas have it: a value is what it is.
+    Union
+}
+
+// Tells what values look like. Without it nobody can read them.
+//
+// Each type is a row of `types`: the number of its kind, its name, the first of
+// its kids and their count, its size, its meaning, the precision and the scale
+// of a decimal number, the first of its other names and their count, and the
+// symbol that stands for unknown ones. Texts are counted from one, so that zero
+// is none. The kids of a record are rows of `fields`: the name, the type,
+// whether there is a value for when it is missing, where that starts and ends
+// in `defaults`, the first of the other names and their count.
+@concurrent.Transferable()
+struct Schema {
+    types vec.Rows
+    kids vec.Words
+    fields vec.Rows
+    texts vec.Vec<String>
+    defaults octets.Octets
+    root usize
+    source String
+
+    // Returns the same schema again.
+    fn Copy(self) Schema {
+        var texts = vec.New<String>()
+        self.texts.Each(fn(at usize, one String) void capture(&texts) {
+            texts.Push(text.Copy(one))
+        })
+        Schema {
+            types = self.types.Copy()
+            kids = self.kids.Copy()
+            fields = self.fields.Copy()
+            texts = texts
+            defaults = self.defaults.Copy()
+            root = self.root
+            source = text.Copy(self.source)
+        }
+    }
+
+    // Returns the schema as it was written.
+    fn Source(self) String {
+        text.Copy(self.source)
+    }
+
+    // Tells what the values are.
+    fn Kind(self) Kind {
+        kindOf(self.code(self.root))
+    }
+
+    // Returns the whole name of a record, a list of words or fixed bytes, such
+    // as `org.example.User`, and else the word for its kind.
+    fn Name(self) String {
+        self.nameOf(self.root)
+    }
+
+    // Returns the schema in the one form that all programs agree on, without
+    // what does not matter for reading.
+    fn Canonical(self) String {
+        var out = octets.New()
+        var seen = vec.NewWords()
+        seen.Resize(self.types.Len(), 0)
+        self.canonical(self.root, &seen, &out)
+        const written = out.Text() else {
+            return ""
+        }
+        written
+    }
+
+    // Returns a number that stands for the schema: the one with 64 bits that
+    // the standard defines.
+    fn Fingerprint(self) u64 {
+        const empty u64 = 0xC15D213AA4D7A795
+        const data = octets.FromText(self.Canonical())
+        var out = empty
+        var at usize = 0
+        while at < data.Len() {
+            out = out ^ data.At(at)
+            var step = 0
+            while step < 8 {
+                const isOdd = (out & 1) == 1
+                out = out >> 1
+                if isOdd {
+                    out = out ^ empty
+                }
+                step += 1
+            }
+            at += 1
+        }
+        out
+    }
+
+    fn at(self, of usize, column usize) usize {
+        usize.From(self.types.At(of, column))
+    }
+
+    fn code(self, of usize) u64 {
+        self.types.At(of, 0)
+    }
+
+    fn kid(self, of usize, place usize) usize {
+        usize.From(self.kids.At(self.at(of, 2) + place))
+    }
+
+    fn field(self, of usize, place usize, column usize) usize {
+        usize.From(self.fields.At(self.at(of, 2) + place, column))
+    }
+
+    fn word(self, number usize) String {
+        if number == 0 return ""
+        const out = self.texts.At(number - 1, copyText) else {
+            return ""
+        }
+        out
+    }
+
+    fn isWord(self, number usize, wanted String) bool {
+        var isSame = false
+        if number == 0 return false
+        const isThere = self.texts.Visit(number - 1, fn(
+                one String
+            ) void capture(wanted, &isSame) {
+                isSame = text.Equal(one, wanted)
+            })
+        isThere && isSame
+    }
+
+    fn nameOf(self, of usize) String {
+        const name = self.at(of, 1)
+        if name > 0 return self.word(name)
+        wordOf(self.code(of))
+    }
+
+    // Returns the place of a field in a record, or the count of all.
+    fn placeOf(self, of usize, name String) usize {
+        const count = self.at(of, 3)
+        var place usize = 0
+        while place < count {
+            if self.isWord(self.field(of, place, 0), name) return place
+            place += 1
+        }
+        count
+    }
+
+    // Returns the place of a word in the list of them, or the count of all.
+    fn symbolOf(self, of usize, name String) usize {
+        const count = self.at(of, 3)
+        var place usize = 0
+        while place < count {
+            if self.isWord(self.kid(of, place), name) return place
+            place += 1
+        }
+        count
+    }
+
+    fn canonical(
+        self,
+        of usize,
+        &seen vec.Words,
+        &out octets.Octets
+    ) void {
+        const code = self.code(of)
+        if code < 8 {
+            quote(&out, wordOf(code))
+            return
+        }
+        if code == 13 {
+            self.eachKid(of, "[", &seen, &out)
+            return
+        }
+        if code == 10 || code == 11 {
+            const isList = code == 10
+            out.AddText("{\"type\":\"array\",\"items\":" if isList else
+                "{\"type\":\"map\",\"values\":")
+            self.canonical(self.kid(of, 0), &seen, &out)
+            out.Push(125)
+            return
+        }
+        const name = self.nameOf(of)
+        if seen.At(of) == 1 {
+            quote(&out, name)
+            return
+        }
+        seen.Set(of, 1)
+        out.AddText("{\"name\":")
+        quote(&out, name)
+        out.AddText(",\"type\":\"" + wordOf(code) + "\"")
+        self.rest(of, &seen, &out)
+        out.Push(125)
+    }
+
+    // Writes what belongs to a type with a name.
+    fn rest(self, of usize, &seen vec.Words, &out octets.Octets) void {
+        const code = self.code(of)
+        if code == 8 {
+            const size = u64.From(self.at(of, 4))
+            out.AddText(",\"size\":" + format.U64(size))
+            return
+        }
+        if code == 12 {
+            self.eachKid(of, ",\"fields\":[", &seen, &out)
+            return
+        }
+        self.eachKid(of, ",\"symbols\":[", &seen, &out)
+    }
+
+    fn eachKid(
+        self,
+        of usize,
+        start String,
+        &seen vec.Words,
+        &out octets.Octets
+    ) void {
+        out.AddText(start)
+        const code = self.code(of)
+        const count = self.at(of, 3)
+        var place usize = 0
+        while place < count {
+            if place > 0 {
+                out.Push(44)
+            }
+            if code == 13 {
+                self.canonical(self.kid(of, place), &seen, &out)
+            }
+            if code == 9 {
+                quote(&out, self.word(self.kid(of, place)))
+            }
+            if code == 12 {
+                out.AddText("{\"name\":")
+                quote(&out, self.word(self.field(of, place, 0)))
+                out.AddText(",\"type\":")
+                self.canonical(self.field(of, place, 1), &seen, &out)
+                out.Push(125)
+            }
+            place += 1
+        }
+        out.Push(93)
+    }
+}
+
+fn copyText(one String) String {
+    text.Copy(one)
+}
+
+// Writes a name, which has no signs that need care.
+fn quote(&out octets.Octets, word String) void {
+    out.Push(34)
+    out.AddText(word)
+    out.Push(34)
+}
+
+fn words() [14]String {
+    [
+        "null", "boolean", "int", "long", "float", "double", "bytes", "string",
+        "fixed", "enum", "array", "map", "record", "union"
+    ]
+}
+
+// Returns the word that schemas use for a kind.
+fn wordOf(code u64) String {
+    const all = words()
+    text.Copy(all[usize.From(code)])
+}
+
+// Returns the number of a kind, or 14 when the word means none.
+fn codeOf(word String) u64 {
+    var at u64 = 0
+    for one in words() {
+        if text.Equal(one, word) return at
+        at += 1
+    }
+    at
+}
+
+fn kindOf(code u64) Kind {
+    const all = [
+        Kind.Null, .Bool, .Int, .Long, .Float, .Double, .Bytes, .Text, .Fixed,
+        .Symbol, .List, .Map, .Record, .Union
+    ]
+    all[usize.From(code)]
+}

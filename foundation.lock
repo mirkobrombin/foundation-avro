@@ -1,0 +1,55 @@
+format foundation.lock/v1
+root avro 0.1.0
+target linux
+package bigint 0.1.0 sha256:e7f83deabe5988a5d8fd664346ddbe639b9572b34329ab01d13e3d839b00fbed registry foundation
+package bitops 0.1.2 sha256:aa03eaace72b3231ef5a5db6c35fe5a1bb31cf0ab056a30993aed044ca605188 registry foundation
+package crc 0.1.0 sha256:98b921fcb50fb8188ea02d0705de08092f23f19d04b65b2cc4025c19a95f99f4 registry foundation
+package decimal 0.1.0 sha256:3498b4a39fd3008b1a85d9472656e6004182b11776b4ff0dd68801732427f90b registry foundation
+package flate 0.1.1 sha256:f670de26aafe0de584df875ce61570b9b48595ad9c57fe83b0854ea620362630 registry foundation
+package huffman 0.1.1 sha256:0554e1364529abc0f59c6c977641c2600ba401791d01496e716098bd1f5e6e40 registry foundation
+package jsontree 0.1.2 sha256:bb85978b6ec9dead8dea7e0a9c2c14a7844f197ce9d3bd188387bb312237a5da registry foundation
+package lz77 0.1.0 sha256:0133c2214c61c9b5497bf52be19ca197bab709c279dcbd8fd7b55358db50d458 registry foundation
+package octets 0.1.5 sha256:e4846da215d3abcac6be82613f2a97f2bbb91a00f7f258f76017457e9f6ad2c5 registry foundation
+package reals 0.1.5 sha256:d3367b4b3f477dd2f021b2acf5dca46ae6a6b8dfa79ae07d300cbed926de5551 registry foundation
+package snappy 0.1.0 sha256:b9a3bd1314f08def8b43521983c9e343a6d16b69d498918bfbec2c315bfe5d89 registry foundation
+package texts 0.1.15 sha256:961d67d441c18041d282dbe616d643eba360eaa2ec1671c8c41671858d9e9abe registry foundation
+package vec 0.1.3 sha256:b6a526821706771e865f4e45cd5e50c9e7b7e1ea757f58741f7233b5cd1fd30c registry foundation
+package xxhash 0.1.0 sha256:e6b5a41e53ecbe764d1ff32e495257c9216dfe2952512e897ee808f0523492a0 registry foundation
+package zstd 0.1.1 sha256:492d769c8d1c9bd595d1cd8ef6b7a2c205fca1df0bdda40368ee1b820bc9b281 registry foundation
+edge avro bigint
+edge avro crc
+edge avro decimal
+edge avro flate
+edge avro jsontree
+edge avro octets
+edge avro reals
+edge avro snappy
+edge avro vec
+edge avro zstd
+edge bigint octets
+edge bigint vec
+edge crc octets
+edge crc vec
+edge decimal bigint
+edge decimal octets
+edge decimal reals
+edge decimal vec
+edge flate texts
+edge huffman vec
+edge jsontree octets
+edge jsontree reals
+edge jsontree vec
+edge lz77 bitops
+edge lz77 octets
+edge lz77 vec
+edge snappy crc
+edge snappy octets
+edge snappy vec
+edge xxhash bitops
+edge xxhash octets
+edge zstd bitops
+edge zstd huffman
+edge zstd lz77
+edge zstd octets
+edge zstd vec
+edge zstd xxhash

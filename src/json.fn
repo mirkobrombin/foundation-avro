@@ -1,0 +1,298 @@
+package avro
+
+import jsontree
+import octets
+import reals
+import std.text
+
+// Writes a whole number as the format has it.
+fn pushLong(&out octets.Octets, value i64) void {
+    out.PushVarint(octets.ZigZag(value))
+}
+
+fn pushSize(&out octets.Octets, size usize) void {
+    out.PushVarint(u64.From(size) * 2)
+}
+
+// Writes a value in JSON as a type wants it, and returns what is wrong. A value
+// for a union takes the first type that fits.
+fn fill(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    depth usize,
+    &out octets.Octets
+) String {
+    if depth > 200 return "it nests too deep"
+    const code = schema.code(of)
+    if code == 13 return fillUnion(schema, tree, node, of, depth, &out)
+    if code == 12 return fillRecord(schema, tree, node, of, depth, &out)
+    if code == 11 return fillMap(schema, tree, node, of, depth, &out)
+    if code == 10 return fillList(schema, tree, node, of, depth, &out)
+    if code < 6 return fillPlain(tree, node, code, &out)
+    fillWord(schema, tree, node, of, &out)
+}
+
+// Writes a symbol, a text or bytes.
+fn fillWord(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    &out octets.Octets
+) String {
+    const code = schema.code(of)
+    const word = tree.AsString(node) else {
+        return "there is no text for " + schema.nameOf(of)
+    }
+    if code == 9 {
+        const place = schema.symbolOf(of, word)
+        if place == schema.at(of, 3) {
+            return "\"" + word + "\" is not in " + schema.nameOf(of)
+        }
+        pushSize(&out, place)
+        return ""
+    }
+    if code == 7 {
+        pushSize(&out, usize.From(text.ByteLen(word)))
+        out.AddText(word)
+        return ""
+    }
+    const data = bytesOf(word) else {
+        return "the bytes have a sign above 255"
+    }
+    if code == 6 {
+        pushSize(&out, data.Len())
+    }
+    if code == 8 && data.Len() != schema.at(of, 4) {
+        return "the count of bytes is not that of " + schema.nameOf(of)
+    }
+    out.Add(data)
+    ""
+}
+
+fn fillPlain(
+    tree jsontree.Document,
+    node jsontree.Node,
+    code u64,
+    &out octets.Octets
+) String {
+    const kind = tree.Kind(node)
+    if code == 0 {
+        if kind == .Null return ""
+        return "there is no null"
+    }
+    if code == 1 {
+        const value = tree.AsBool(node) else {
+            return "there is no true or false"
+        }
+        out.Push(1 if value else 0)
+        return ""
+    }
+    if code == 2 || code == 3 {
+        const value = tree.AsInteger(node) else {
+            return "there is no whole number"
+        }
+        if code == 2 && !isSmall(value) return "the number is too large"
+        pushLong(&out, value)
+        return ""
+    }
+    const value = realOf(tree, node) else {
+        return "there is no number"
+    }
+    pushReal(&out, value, code == 4)
+    ""
+}
+
+fn isSmall(value i64) bool {
+    value >= -2147483648 && value <= 2147483647
+}
+
+fn pushReal(&out octets.Octets, value f64, isSingle bool) void {
+    const bits = reals.Bits(value)
+    if isSingle {
+        out.PushLittle(octets.Single(bits), 4)
+        return
+    }
+    out.PushLittle(bits, 8)
+}
+
+// JSON has no signs for these, so they are texts.
+fn realOf(tree jsontree.Document, node jsontree.Node) Option<f64> {
+    const word = tree.AsString(node) else {
+        return tree.AsFloat(node)
+    }
+    if word == "NaN" return .Some(reals.FromBits(0x7FF8000000000000))
+    if word == "Infinity" return .Some(reals.FromBits(0x7FF0000000000000))
+    if word == "-Infinity" return .Some(reals.FromBits(0xFFF0000000000000))
+    .None
+}
+
+// Bytes are texts here, in which each sign stands for one.
+fn bytesOf(word String) Option<octets.Octets> {
+    const data = octets.FromText(word)
+    var out = octets.New()
+    var at usize = 0
+    while at < data.Len() {
+        const code = data.At(at)
+        if code < 128 {
+            out.Push(code)
+            at += 1
+            continue
+        }
+        if code > 0xC3 return .None
+        out.Push(((code & 3) << 6) | (data.At(at + 1) & 63))
+        at += 2
+    }
+    .Some(out)
+}
+
+fn wordFor(data octets.Octets) String {
+    var out = octets.New()
+    var at usize = 0
+    while at < data.Len() {
+        out.PushCode(data.At(at))
+        at += 1
+    }
+    const word = out.Text() else {
+        return ""
+    }
+    word
+}
+
+fn fillUnion(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    depth usize,
+    &out octets.Octets
+) String {
+    const start = out.Len()
+    const count = schema.at(of, 3)
+    var fault = ""
+    var place usize = 0
+    while place < count {
+        pushSize(&out, place)
+        const kid = schema.kid(of, place)
+        const reason = fill(schema, tree, node, kid, depth + 1, &out)
+        if reason == "" return ""
+        fault = reason
+        out.Resize(start, 0)
+        place += 1
+    }
+    if count < 3 return fault
+    "no type of the union fits"
+}
+
+fn fillList(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    depth usize,
+    &out octets.Octets
+) String {
+    if tree.Kind(node) != .List return "there is no list"
+    const kid = schema.kid(of, 0)
+    if tree.Len(node) > 0 {
+        pushSize(&out, tree.Len(node))
+    }
+    var fault = ""
+    tree.Each(node, fn(
+            item jsontree.Node
+        ) void capture(schema, tree, kid, depth, &fault, &out) {
+            if fault == "" {
+                fault = fill(schema, tree, item, kid, depth + 1, &out)
+            }
+        })
+    out.Push(0)
+    fault
+}
+
+fn fillMap(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    depth usize,
+    &out octets.Octets
+) String {
+    if tree.Kind(node) != .Map return "there is no map"
+    const kid = schema.kid(of, 0)
+    if tree.Len(node) > 0 {
+        pushSize(&out, tree.Len(node))
+    }
+    var fault = ""
+    tree.EachField(node, fn(
+            name String,
+            item jsontree.Node
+        ) void capture(schema, tree, kid, depth, &fault, &out) {
+            if fault != "" return
+            pushSize(&out, usize.From(text.ByteLen(name)))
+            out.AddText(name)
+            fault = fill(schema, tree, item, kid, depth + 1, &out)
+        })
+    out.Push(0)
+    fault
+}
+
+fn fillRecord(
+    schema Schema,
+    tree jsontree.Document,
+    node jsontree.Node,
+    of usize,
+    depth usize,
+    &out octets.Octets
+) String {
+    if tree.Kind(node) != .Map return "there is no map for a record"
+    const count = schema.at(of, 3)
+    var found usize = 0
+    var place usize = 0
+    while place < count {
+        const name = schema.word(schema.field(of, place, 0))
+        match tree.Field(node, name) {
+            Some(item): {
+                const kid = schema.field(of, place, 1)
+                const fault = fill(schema, tree, item, kid, depth + 1, &out)
+                if fault != "" return name + ": " + fault
+                found += 1
+            }
+            None: {
+                if !schema.addUsual(of, place, &out) {
+                    return "the field \"" + name + "\" is missing"
+                }
+            }
+        }
+        place += 1
+    }
+    if found < tree.Len(node) return "there is a field too many"
+    ""
+}
+
+methods Schema {
+    // Writes the value for a missing field, if there is one.
+    fn addUsual(self, of usize, place usize, &out octets.Octets) bool {
+        if self.field(of, place, 2) == 0 return false
+        out.AddPart(
+            self.defaults,
+            self.field(of, place, 3),
+            self.field(of, place, 4)
+        )
+        true
+    }
+
+    // Writes a value in JSON as the schema wants it. Fields that are missing
+    // take what the schema has for them, and a value for a union takes the
+    // first type that fits. Bytes are texts whose signs stand for one each.
+    fn FromJSON(self, source String) Result<octets.Octets, String> {
+        const tree = jsontree.Parse(source) else reason {
+            return .Err(reason)
+        }
+        var out = octets.New()
+        const fault = fill(self, tree, tree.Root(), self.root, 0, &out)
+        if fault != "" return .Err(fault)
+        .Ok(out)
+    }
+}

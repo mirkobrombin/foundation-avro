@@ -1,0 +1,50 @@
+package avro
+
+import octets
+
+// A value with the number of its schema.
+struct Message {
+    // Holds the number that stands for the schema.
+    Schema u64
+    // Holds the value.
+    Content octets.Octets
+}
+
+// Puts the fingerprint of its schema before a value, as the standard wants it
+// for single values.
+fn Seal(schema Schema, value octets.Octets) octets.Octets {
+    var out = octets.New()
+    out.Push(0xC3)
+    out.Push(1)
+    out.PushLittle(schema.Fingerprint(), 8)
+    out.Add(value)
+    out
+}
+
+// Reads what `Seal` returns, and returns nothing when it is something else.
+fn Unseal(data octets.Octets) Option<Message> {
+    if data.Len() < 10 || data.At(0) != 0xC3 || data.At(1) != 1 return .None
+    .Some(Message {
+        Schema = data.Little(2, 8)
+        Content = data.Part(10, data.Len())
+    })
+}
+
+// Puts the number that a schema registry gave to the schema before a value, as
+// messages in Kafka have it.
+fn Label(number u32, value octets.Octets) octets.Octets {
+    var out = octets.New()
+    out.Push(0)
+    out.PushBig(u64.From(number), 4)
+    out.Add(value)
+    out
+}
+
+// Reads what `Label` returns, and returns nothing when it is something else.
+fn Unlabel(data octets.Octets) Option<Message> {
+    if data.Len() < 5 || data.At(0) != 0 return .None
+    .Some(Message {
+        Schema = data.Big(1, 4)
+        Content = data.Part(5, data.Len())
+    })
+}

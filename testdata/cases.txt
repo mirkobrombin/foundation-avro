@@ -1,0 +1,750 @@
+"float"
+f9021550
+10000000000.0
+"float"
+90d7a83ecb027c4d
+"long"
+ee02
+183
+"long"
+b71df49344e154d0
+{"type": "record", "name": "N1", "fields": []}
+
+{}
+{"name":"N1","type":"record","fields":[]}
+3c1cc3a4529e9a68
+"long"
+feffffffffffffffff01
+9223372036854775807
+"long"
+b71df49344e154d0
+"string"
+8c0178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"string"
+c70345637248018f
+"long"
+00
+0
+"long"
+b71df49344e154d0
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+{"type": "record", "name": "N2", "fields": [{"name": "f0", "type": "null"}, {"name": "f1", "type": "string"}, {"name": "f2", "type": {"type": "record", "name": "N3", "namespace": "c", "fields": [{"name": "f0", "type": "string"}, {"name": "f1", "type": {"type": "map", "values": "long"}}, {"name": "f2", "type": "string"}, {"name": "f3", "type": {"type": "record", "name": "N4", "namespace": "a.b", "fields": []}}]}}]}
+08f09f98808c017878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787806046b30b603046b319588b0f6d9b8b8d664046b32ffffffffffffffffff01000261
+{"f0": null, "f1": "😀", "f2": {"f0": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "f1": {"k0": 219, "k1": -3627210669338001931, "k2": -9223372036854775808}, "f2": "a", "f3": {}}}
+{"name":"N2","type":"record","fields":[{"name":"f0","type":"null"},{"name":"f1","type":"string"},{"name":"f2","type":{"name":"c.N3","type":"record","fields":[{"name":"f0","type":"string"},{"name":"f1","type":{"type":"map","values":"long"}},{"name":"f2","type":"string"},{"name":"f3","type":{"name":"a.b.N4","type":"record","fields":[]}}]}}]}
+1e56a62d46533b42
+{"type": "map", "values": {"type": "map", "values": "int"}}
+02046b3006046b3002046b31feffffff0f046b32feffffff0f0000
+{"k0": {"k0": 1, "k1": 2147483647, "k2": 2147483647}}
+{"type":"map","values":{"type":"map","values":"int"}}
+e2adbcd9265e3df7
+"boolean"
+01
+true
+"boolean"
+64f7d4a478fc429f
+{"type": "record", "name": "N5", "fields": [{"name": "f0", "type": "string"}]}
+00
+{"f0": ""}
+{"name":"N5","type":"record","fields":[{"name":"f0","type":"string"}]}
+a32836d717927e88
+"bytes"
+0876cfb0b4
+"vÏ°´"
+"bytes"
+651920c3da16c04f
+{"type": "record", "name": "N6", "namespace": "a.b", "fields": [{"name": "f0", "type": "null"}, {"name": "f1", "type": {"type": "record", "name": "N7", "fields": [{"name": "f0", "type": "bytes"}, {"name": "f1", "type": ["string"]}, {"name": "f2", "type": {"type": "map", "values": {"type": "fixed", "name": "N8", "size": 16}}}, {"name": "f3", "type": "long"}]}}, {"name": "f2", "type": {"type": "map", "values": ["null", {"type": "enum", "name": "N9", "namespace": "a.b", "symbols": ["S0", "S1", "S2", "S3"]}, {"type": "fixed", "name": "N10", "size": 1}]}}, {"name": "f3", "type": "double"}, {"name": "f4", "type": "double"}]}
+0c2e8210242a08000002046b307f89385eb09423555182568b96e8a4fe00ffffffffffffffffff0102046b300202000100000000000000000000000000f0ff
+{"f0": null, "f1": {"f0": ".\u0010$*\b", "f1": "", "f2": {"k0": "8^°#UQVè¤þ"}, "f3": -9223372036854775808}, "f2": {"k0": "S1"}, "f3": 5e-324, "f4": "-Infinity"}
+{"name":"a.b.N6","type":"record","fields":[{"name":"f0","type":"null"},{"name":"f1","type":{"name":"a.b.N7","type":"record","fields":[{"name":"f0","type":"bytes"},{"name":"f1","type":["string"]},{"name":"f2","type":{"type":"map","values":{"name":"a.b.N8","type":"fixed","size":16}}},{"name":"f3","type":"long"}]}},{"name":"f2","type":{"type":"map","values":["null",{"name":"a.b.N9","type":"enum","symbols":["S0","S1","S2","S3"]},{"name":"a.b.N10","type":"fixed","size":1}]}},{"name":"f3","type":"double"},{"name":"f4","type":"double"}]}
+610d01001095bbf0
+"bytes"
+08dd0a7309
+"Ý\ns\t"
+"bytes"
+651920c3da16c04f
+{"type": "record", "name": "N11", "fields": []}
+
+{}
+{"name":"N11","type":"record","fields":[]}
+bd134e974a2bae3f
+"double"
+000000000000f0ff
+"-Infinity"
+"double"
+7e95ab32c035758e
+[{"type": "record", "name": "N12", "fields": [{"name": "f0", "type": "null"}, {"name": "f1", "type": {"type": "record", "name": "N13", "namespace": "a.b", "fields": [{"name": "f0", "type": "bytes"}, {"name": "f1", "type": "null"}, {"name": "f2", "type": "float"}, {"name": "f3", "type": "int"}, {"name": "f4", "type": "long"}]}}, {"name": "f2", "type": "boolean"}, {"name": "f3", "type": {"type": "fixed", "name": "N14", "size": 0}}]}, {"type": "fixed", "name": "N15", "namespace": "a.b", "size": 1}]
+0281
+""
+[{"name":"N12","type":"record","fields":[{"name":"f0","type":"null"},{"name":"f1","type":{"name":"a.b.N13","type":"record","fields":[{"name":"f0","type":"bytes"},{"name":"f1","type":"null"},{"name":"f2","type":"float"},{"name":"f3","type":"int"},{"name":"f4","type":"long"}]}},{"name":"f2","type":"boolean"},{"name":"f3","type":{"name":"N14","type":"fixed","size":0}}]},{"name":"a.b.N15","type":"fixed","size":1}]
+f2c49ba27e9ffb48
+"float"
+0000807f
+"Infinity"
+"float"
+90d7a83ecb027c4d
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+"bytes"
+08eb5713c1
+"ëW\u0013Á"
+"bytes"
+651920c3da16c04f
+"bytes"
+043269
+"2i"
+"bytes"
+651920c3da16c04f
+["long"]
+00feffffffffffffffff01
+9223372036854775807
+["long"]
+ff2ec1d508ae1303
+{"type": "record", "name": "N16", "namespace": "a.b", "fields": []}
+
+{}
+{"name":"a.b.N16","type":"record","fields":[]}
+ece48088cd0aa1d9
+"double"
+0100000000000000
+5e-324
+"double"
+7e95ab32c035758e
+"float"
+c077b648
+373694.0
+"float"
+90d7a83ecb027c4d
+"bytes"
+0431c2
+"1Â"
+"bytes"
+651920c3da16c04f
+{"type": "map", "values": "long"}
+06046b3001046b31feffffffffffffffff01046b320000
+{"k0": -1, "k1": 9223372036854775807, "k2": 0}
+{"type":"map","values":"long"}
+6f74f4e409b1334e
+{"type": "fixed", "name": "N17", "size": 16}
+4535a414d025c24b40ae3ac127722988
+"E5¤\u0014Ð%ÂK@®:Á'r)"
+{"name":"N17","type":"fixed","size":16}
+39502861445c5c2b
+{"type": "map", "values": {"type": "fixed", "name": "N18", "size": 16}}
+02046b3037179706072ed33a14607ad7523be65500
+{"k0": "7\u0017\u0006\u0007.Ó:\u0014`z×R;æU"}
+{"type":"map","values":{"name":"N18","type":"fixed","size":16}}
+0904ac441e28cfef
+"string"
+0261
+"a"
+"string"
+c70345637248018f
+"long"
+feffffffffffffffff01
+9223372036854775807
+"long"
+b71df49344e154d0
+"long"
+00
+0
+"long"
+b71df49344e154d0
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+{"type": "fixed", "name": "N19", "namespace": "a.b", "size": 16}
+c8a0cc2020a2e939806ef0b6845d6a9d
+"È Ì  ¢é9nð¶]j"
+{"name":"a.b.N19","type":"fixed","size":16}
+1183f2587867a026
+"bytes"
+02b8
+"¸"
+"bytes"
+651920c3da16c04f
+"int"
+01
+-1
+"int"
+8f5c393f1ad57572
+{"type": "record", "name": "N20", "fields": [{"name": "f0", "type": {"type": "array", "items": "string"}}, {"name": "f1", "type": {"type": "record", "name": "N21", "namespace": "a.b", "fields": []}}, {"name": "f2", "type": {"type": "array", "items": "double"}}, {"name": "f3", "type": {"type": "array", "items": {"type": "fixed", "name": "N22", "size": 4}}}, {"name": "f4", "type": "long"}]}
+068c01787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878788c01787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878788c0178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878000000a7f6c799d8a6aea532
+{"f0": ["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"], "f1": {}, "f2": [], "f3": [], "f4": -1811956244829240724}
+{"name":"N20","type":"record","fields":[{"name":"f0","type":{"type":"array","items":"string"}},{"name":"f1","type":{"name":"a.b.N21","type":"record","fields":[]}},{"name":"f2","type":{"type":"array","items":"double"}},{"name":"f3","type":{"type":"array","items":{"name":"N22","type":"fixed","size":4}}},{"name":"f4","type":"long"}]}
+673a5279cee3711a
+"int"
+00
+0
+"int"
+8f5c393f1ad57572
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+{"type": "fixed", "name": "N23", "namespace": "a.b", "size": 16}
+f04e33a727585b4c48a39c3696406948
+"ðN3§'X[LH£6@iH"
+{"name":"a.b.N23","type":"fixed","size":16}
+82f4b25fddb71619
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+"bytes"
+0299
+""
+"bytes"
+651920c3da16c04f
+["boolean", "string"]
+0200
+""
+["boolean","string"]
+5718c9357e5ccc72
+{"type": "record", "name": "N24", "namespace": "c", "fields": [{"name": "f0", "type": {"type": "enum", "name": "N25", "namespace": "c", "symbols": ["S0", "S1", "S2", "S3", "S4"]}}, {"name": "f1", "type": {"type": "record", "name": "N26", "fields": [{"name": "f0", "type": {"type": "array", "items": "int"}}, {"name": "f1", "type": {"type": "enum", "name": "N27", "namespace": "c", "symbols": ["S0"]}}, {"name": "f2", "type": ["null"]}]}}, {"name": "f2", "type": {"type": "map", "values": "float"}}, {"name": "f3", "type": "float"}]}
+0202d591e1910700000006046b300000a0bf046b310000003f046b320000807f000000807f
+{"f0": "S1", "f1": {"f0": [-958145643], "f1": "S0", "f2": null}, "f2": {"k0": -1.25, "k1": 0.5, "k2": "Infinity"}, "f3": "Infinity"}
+{"name":"c.N24","type":"record","fields":[{"name":"f0","type":{"name":"c.N25","type":"enum","symbols":["S0","S1","S2","S3","S4"]}},{"name":"f1","type":{"name":"c.N26","type":"record","fields":[{"name":"f0","type":{"type":"array","items":"int"}},{"name":"f1","type":{"name":"c.N27","type":"enum","symbols":["S0"]}},{"name":"f2","type":["null"]}]}},{"name":"f2","type":{"type":"map","values":"float"}},{"name":"f3","type":"float"}]}
+7bc954a975375b21
+{"type": "record", "name": "N28", "fields": [{"name": "f0", "type": {"type": "array", "items": "long"}}]}
+06feffffffffffffffff018efd8cd3d4d6ee9ec1018bf586bdb9fedead6000
+{"f0": [9223372036854775807, 6962245455349653319, -3471639768336489798]}
+{"name":"N28","type":"record","fields":[{"name":"f0","type":{"type":"array","items":"long"}}]}
+338adae479111b59
+{"type": "map", "values": "double"}
+06046b309717f24ada70e63f046b319a9999999999b93f046b32000000000000f0ff00
+{"k0": 0.7012759650976815, "k1": 0.1, "k2": "-Infinity"}
+{"type":"map","values":"double"}
+17ce2b30e1922157
+{"type": "record", "name": "N29", "fields": [{"name": "f0", "type": {"type": "enum", "name": "N30", "namespace": "c", "symbols": ["S0", "S1"]}}]}
+00
+{"f0": "S0"}
+{"name":"N29","type":"record","fields":[{"name":"f0","type":{"name":"c.N30","type":"enum","symbols":["S0","S1"]}}]}
+93d63e3ebaa8a10d
+"long"
+01
+-1
+"long"
+b71df49344e154d0
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+"int"
+01
+-1
+"int"
+8f5c393f1ad57572
+{"type": "enum", "name": "N31", "symbols": ["S0", "S1"]}
+00
+"S0"
+{"name":"N31","type":"enum","symbols":["S0","S1"]}
+1b4b74ff12290d8f
+{"type": "record", "name": "N32", "fields": [{"name": "f0", "type": ["double", {"type": "array", "items": "string"}, "float", "long"]}, {"name": "f1", "type": "bytes"}, {"name": "f2", "type": "long"}]}
+0000000000008066c0048e7fffffffffffffffffff01
+{"f0": -180.0, "f1": "", "f2": -9223372036854775808}
+{"name":"N32","type":"record","fields":[{"name":"f0","type":["double",{"type":"array","items":"string"},"float","long"]},{"name":"f1","type":"bytes"},{"name":"f2","type":"long"}]}
+72735e38306e5300
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+"string"
+0cc3a80a227822
+"è\n\"x\""
+"string"
+c70345637248018f
+"bytes"
+0291
+""
+"bytes"
+651920c3da16c04f
+"float"
+f9021550
+10000000000.0
+"float"
+90d7a83ecb027c4d
+{"type": "fixed", "name": "N33", "namespace": "a.b", "size": 16}
+56b6fbd73e6ac46891370c3c06974526
+"V¶û×>jÄh7\f<\u0006E&"
+{"name":"a.b.N33","type":"fixed","size":16}
+e1c7653ced80e4df
+{"type": "map", "values": {"type": "fixed", "name": "N34", "namespace": "c", "size": 4}}
+06046b30a5003fe2046b31e6b39ccc046b32adfc39c100
+{"k0": "¥\u0000?â", "k1": "æ³Ì", "k2": "­ü9Á"}
+{"type":"map","values":{"name":"c.N34","type":"fixed","size":4}}
+416250d7eab63938
+{"type": "record", "name": "N35", "fields": [{"name": "f0", "type": "null"}, {"name": "f1", "type": {"type": "enum", "name": "N36", "symbols": ["S0", "S1", "S2", "S3"]}}, {"name": "f2", "type": ["double", {"type": "record", "name": "N37", "fields": [{"name": "f0", "type": {"type": "enum", "name": "N38", "symbols": ["S0", "S1", "S2", "S3"]}}, {"name": "f1", "type": {"type": "fixed", "name": "N39", "namespace": "c", "size": 16}}]}, {"type": "array", "items": {"type": "fixed", "name": "N40", "size": 16}}]}, {"name": "f3", "type": "string"}]}
+04040008f09f9880
+{"f0": null, "f1": "S2", "f2": [], "f3": "😀"}
+{"name":"N35","type":"record","fields":[{"name":"f0","type":"null"},{"name":"f1","type":{"name":"N36","type":"enum","symbols":["S0","S1","S2","S3"]}},{"name":"f2","type":["double",{"name":"N37","type":"record","fields":[{"name":"f0","type":{"name":"N38","type":"enum","symbols":["S0","S1","S2","S3"]}},{"name":"f1","type":{"name":"c.N39","type":"fixed","size":16}}]},{"type":"array","items":{"name":"N40","type":"fixed","size":16}}]},{"name":"f3","type":"string"}]}
+916b68404ed76c78
+"float"
+f9021550
+10000000000.0
+"float"
+90d7a83ecb027c4d
+"double"
+000000000000f0ff
+"-Infinity"
+"double"
+7e95ab32c035758e
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+{"type": "map", "values": {"type": "enum", "name": "N41", "namespace": "c", "symbols": ["S0", "S1", "S2", "S3", "S4"]}}
+02046b300200
+{"k0": "S1"}
+{"type":"map","values":{"name":"c.N41","type":"enum","symbols":["S0","S1","S2","S3","S4"]}}
+a6439bf9c223e0ea
+{"type": "record", "name": "N42", "namespace": "a.b", "fields": [{"name": "f0", "type": "double"}, {"name": "f1", "type": {"type": "record", "name": "N43", "fields": [{"name": "f0", "type": "long"}, {"name": "f1", "type": ["double"]}]}}, {"name": "f2", "type": "int"}]}
+9a9999999999b93fbf0300000000000000f0ff02
+{"f0": 0.1, "f1": {"f0": -224, "f1": "-Infinity"}, "f2": 1}
+{"name":"a.b.N42","type":"record","fields":[{"name":"f0","type":"double"},{"name":"f1","type":{"name":"a.b.N43","type":"record","fields":[{"name":"f0","type":"long"},{"name":"f1","type":["double"]}]}},{"name":"f2","type":"int"}]}
+712eed73b7074073
+{"type": "fixed", "name": "N44", "namespace": "a.b", "size": 4}
+76c8cc58
+"vÈÌX"
+{"name":"a.b.N44","type":"fixed","size":4}
+7bd3fae741dd7f93
+"long"
+b6cbadc2d381d4e969
+3812763305888821979
+"long"
+b71df49344e154d0
+{"type": "record", "name": "N45", "namespace": "a.b", "fields": [{"name": "f0", "type": "string"}, {"name": "f1", "type": {"type": "enum", "name": "N46", "symbols": ["S0"]}}, {"name": "f2", "type": "double"}]}
+8c0178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878009c7500883ce437fe
+{"f0": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "f1": "S0", "f2": -1e+300}
+{"name":"a.b.N45","type":"record","fields":[{"name":"f0","type":"string"},{"name":"f1","type":{"name":"a.b.N46","type":"enum","symbols":["S0"]}},{"name":"f2","type":"double"}]}
+d9ba876430964d3b
+{"type": "enum", "name": "N47", "namespace": "c", "symbols": ["S0", "S1", "S2", "S3", "S4"]}
+02
+"S1"
+{"name":"c.N47","type":"enum","symbols":["S0","S1","S2","S3","S4"]}
+ba82d3371ca928ce
+"float"
+002de5c8
+-469352.0
+"float"
+90d7a83ecb027c4d
+{"type": "map", "values": {"type": "fixed", "name": "N48", "namespace": "c", "size": 1}}
+00
+{}
+{"type":"map","values":{"name":"c.N48","type":"fixed","size":1}}
+137638f6c6ff2a30
+"bytes"
+0a9c223674cb
+"\"6tË"
+"bytes"
+651920c3da16c04f
+{"type": "array", "items": "long"}
+00
+[]
+{"type":"array","items":"long"}
+715e2ea28bc91654
+"double"
+000000000000f0ff
+"-Infinity"
+"double"
+7e95ab32c035758e
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+"bytes"
+0a11fde2af8c
+"\u0011ýâ¯"
+"bytes"
+651920c3da16c04f
+"long"
+01
+-1
+"long"
+b71df49344e154d0
+{"type": "record", "name": "N49", "fields": [{"name": "f0", "type": {"type": "record", "name": "N50", "namespace": "c", "fields": [{"name": "f0", "type": "string"}]}}, {"name": "f1", "type": "string"}, {"name": "f2", "type": {"type": "fixed", "name": "N51", "namespace": "c", "size": 16}}]}
+026108f09f988084a9fe386d28170702f5a3c49364cc51
+{"f0": {"f0": "a"}, "f1": "😀", "f2": "©þ8m(\u0017\u0007\u0002õ£ÄdÌQ"}
+{"name":"N49","type":"record","fields":[{"name":"f0","type":{"name":"c.N50","type":"record","fields":[{"name":"f0","type":"string"}]}},{"name":"f1","type":"string"},{"name":"f2","type":{"name":"c.N51","type":"fixed","size":16}}]}
+330f0d386ed22410
+"float"
+0000003f
+0.5
+"float"
+90d7a83ecb027c4d
+{"type": "record", "name": "N52", "fields": [{"name": "f0", "type": "boolean"}, {"name": "f1", "type": {"type": "record", "name": "N53", "namespace": "a.b", "fields": [{"name": "f0", "type": "int"}]}}, {"name": "f2", "type": {"type": "record", "name": "N54", "namespace": "a.b", "fields": []}}, {"name": "f3", "type": "boolean"}, {"name": "f4", "type": "boolean"}]}
+0080010001
+{"f0": false, "f1": {"f0": 64}, "f2": {}, "f3": false, "f4": true}
+{"name":"N52","type":"record","fields":[{"name":"f0","type":"boolean"},{"name":"f1","type":{"name":"a.b.N53","type":"record","fields":[{"name":"f0","type":"int"}]}},{"name":"f2","type":{"name":"a.b.N54","type":"record","fields":[]}},{"name":"f3","type":"boolean"},{"name":"f4","type":"boolean"}]}
+e1b4d8e2799d2d17
+"bytes"
+00
+""
+"bytes"
+651920c3da16c04f
+"long"
+feffffffffffffffff01
+9223372036854775807
+"long"
+b71df49344e154d0
+"string"
+0261
+"a"
+"string"
+c70345637248018f
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+"double"
+000000000000f0ff
+"-Infinity"
+"double"
+7e95ab32c035758e
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+["string", "int"]
+028001
+64
+["string","int"]
+f9210d0b28b02454
+"double"
+9c7500883ce437fe
+-1e+300
+"double"
+7e95ab32c035758e
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+["boolean"]
+0000
+false
+["boolean"]
+02246a9ffd72cc49
+"long"
+00
+0
+"long"
+b71df49344e154d0
+"float"
+80045ec9
+-909384.0
+"float"
+90d7a83ecb027c4d
+"float"
+30ac1449
+608963.0
+"float"
+90d7a83ecb027c4d
+"null"
+
+null
+"null"
+8a8f25cce724dd63
+{"type": "enum", "name": "N55", "symbols": ["S0", "S1", "S2"]}
+02
+"S1"
+{"name":"N55","type":"enum","symbols":["S0","S1","S2"]}
+5ca8117657c44cef
+"int"
+8101
+-65
+"int"
+8f5c393f1ad57572
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+{"type": "array", "items": "float"}
+020000003f00
+[0.5]
+{"type":"array","items":"float"}
+7adee61aba5cf112
+{"type": "fixed", "name": "N56", "size": 16}
+7d69a9adc8f63542e50f955066bdc7a6
+"}i©­Èö5Bå\u000fPf½Ç¦"
+{"name":"N56","type":"fixed","size":16}
+e486ac120845a512
+"long"
+00
+0
+"long"
+b71df49344e154d0
+"boolean"
+01
+true
+"boolean"
+64f7d4a478fc429f
+{"type": "array", "items": [{"type": "array", "items": "double"}, {"type": "enum", "name": "N57", "namespace": "a.b", "symbols": ["S0", "S1", "S2", "S3", "S4"]}, "null"]}
+0600000204020800
+[[], "S2", "S4"]
+{"type":"array","items":[{"type":"array","items":"double"},{"name":"a.b.N57","type":"enum","symbols":["S0","S1","S2","S3","S4"]},"null"]}
+92307e4c860b0c0e
+"int"
+feffffff0f
+2147483647
+"int"
+8f5c393f1ad57572
+{"type": "map", "values": {"type": "record", "name": "N58", "fields": [{"name": "f0", "type": "boolean"}, {"name": "f1", "type": "float"}, {"name": "f2", "type": "boolean"}, {"name": "f3", "type": "long"}]}}
+06046b30000000a0bf00ffffffffffffffffff01046b31010000807f00b5ddf588df88b485b401046b32010000a0bf00840400
+{"k0": {"f0": false, "f1": -1.25, "f2": false, "f3": -9223372036854775808}, "k1": {"f0": true, "f1": "Infinity", "f2": false, "f3": -6486705337705346907}, "k2": {"f0": true, "f1": -1.25, "f2": false, "f3": 258}}
+{"type":"map","values":{"name":"N58","type":"record","fields":[{"name":"f0","type":"boolean"},{"name":"f1","type":"float"},{"name":"f2","type":"boolean"},{"name":"f3","type":"long"}]}}
+3e0ededbe6eef40e
+{"type": "enum", "name": "N59", "symbols": ["S0", "S1"]}
+02
+"S1"
+{"name":"N59","type":"enum","symbols":["S0","S1"]}
+cd7b92358204da61
+"int"
+02
+1
+"int"
+8f5c393f1ad57572
+[{"type": "map", "values": "long"}]
+0000
+{}
+[{"type":"map","values":"long"}]
+e9f4e50aacdc12a6
+"bytes"
+08fc78d9e7
+"üxÙç"
+"bytes"
+651920c3da16c04f
+{"type": "map", "values": "bytes"}
+02046b300a2583d0670400
+{"k0": "%Ðg\u0004"}
+{"type":"map","values":"bytes"}
+1bf07fae09efc573
+{"type": "record", "name": "N60", "namespace": "c", "fields": []}
+
+{}
+{"name":"c.N60","type":"record","fields":[]}
+27f64c0a3fc3c342
+{"type": "record", "name": "N61", "namespace": "c", "fields": []}
+
+{}
+{"name":"c.N61","type":"record","fields":[]}
+07889696f0b3ce8f
+{"type": "map", "values": {"type": "record", "name": "N62", "fields": [{"name": "f0", "type": {"type": "fixed", "name": "N63", "size": 0}}]}}
+02046b3000
+{"k0": {"f0": ""}}
+{"type":"map","values":{"name":"N62","type":"record","fields":[{"name":"f0","type":{"name":"N63","type":"fixed","size":0}}]}}
+ef6269a4276eadc9
+{"type": "array", "items": {"type": "fixed", "name": "N64", "namespace": "c", "size": 16}}
+069de79a43e347538104d912bcd7cd90092e2e02c489ed8bbef6acc6e93bf7b54ad44b095885bc4193d38493d78cddabf800
+["çCãGS\u0004Ù\u0012¼×Í\t", "..\u0002Äí¾ö¬Æé;÷µJ", "ÔK\tX¼AÓ×Ý«ø"]
+{"type":"array","items":{"name":"c.N64","type":"fixed","size":16}}
+111b93ad46eae4d6
+"bytes"
+0afbcdd92e20
+"ûÍÙ. "
+"bytes"
+651920c3da16c04f
+"float"
+0000a0bf
+-1.25
+"float"
+90d7a83ecb027c4d
+"string"
+00
+""
+"string"
+c70345637248018f
+"long"
+ffffffffffffffffff01
+-9223372036854775808
+"long"
+b71df49344e154d0
+"double"
+9a9999999999b93f
+0.1
+"double"
+7e95ab32c035758e
+["bytes"]
+00041834
+"\u00184"
+["bytes"]
+d32f82dbe2e3cecf
+[{"type": "enum", "name": "N65", "namespace": "a.b", "symbols": ["S0", "S1"]}]
+0000
+"S0"
+[{"name":"a.b.N65","type":"enum","symbols":["S0","S1"]}]
+3349a50532cdff51
+"bytes"
+0a2cc73fe596
+",Ç?å"
+"bytes"
+651920c3da16c04f
+"long"
+00
+0
+"long"
+b71df49344e154d0
+"float"
+0000807f
+"Infinity"
+"float"
+90d7a83ecb027c4d
+"bytes"
+0283
+""
+"bytes"
+651920c3da16c04f
+["long", "bytes", {"type": "array", "items": "long"}]
+0000
+0
+["long","bytes",{"type":"array","items":"long"}]
+1968ea3f302802c2
+{"type": "record", "name": "N66", "namespace": "a.b", "fields": []}
+
+{}
+{"name":"a.b.N66","type":"record","fields":[]}
+e6adb4ebeb41c82a
+"string"
+8c0178787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878
+"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+"string"
+c70345637248018f
+{"type": "enum", "name": "N67", "namespace": "a.b", "symbols": ["S0", "S1"]}
+02
+"S1"
+{"name":"a.b.N67","type":"enum","symbols":["S0","S1"]}
+7caf021cf6a6a1df
+"float"
+f9021550
+10000000000.0
+"float"
+90d7a83ecb027c4d
+"bytes"
+061d4cd3
+"\u001dLÓ"
+"bytes"
+651920c3da16c04f
+{"type": "enum", "name": "N68", "namespace": "a.b", "symbols": ["S0", "S1", "S2", "S3"]}
+04
+"S2"
+{"name":"a.b.N68","type":"enum","symbols":["S0","S1","S2","S3"]}
+6bcc4de6f76c9736
+{"type": "enum", "name": "N69", "namespace": "c", "symbols": ["S0", "S1"]}
+02
+"S1"
+{"name":"c.N69","type":"enum","symbols":["S0","S1"]}
+1391fe5aa90382a9
+{"type": "map", "values": "long"}
+00
+{}
+{"type":"map","values":"long"}
+6f74f4e409b1334e
+{"type": "array", "items": "double"}
+06000000000000f0ff000000000000f0ff000000000000f0ff00
+["-Infinity", "-Infinity", "-Infinity"]
+{"type":"array","items":"double"}
+fa5c8284ea36b41f
+{"type": "array", "items": "float"}
+06f9021550809479490000003f00
+[10000000000.0, 1022280.0, 0.5]
+{"type":"array","items":"float"}
+7adee61aba5cf112
+"float"
+f9021550
+10000000000.0
+"float"
+90d7a83ecb027c4d
+"string"
+00
+""
+"string"
+c70345637248018f
+"boolean"
+00
+false
+"boolean"
+64f7d4a478fc429f
+"long"
+e08edb9ea7a5eab120
+1166947515852612528
+"long"
+b71df49344e154d0
+{"type": "fixed", "name": "N70", "namespace": "c", "size": 4}
+020a9c70
+"\u0002\np"
+{"name":"c.N70","type":"fixed","size":4}
+fe0ab8566f0288d8
+"int"
+8001
+64
+"int"
+8f5c393f1ad57572
+{"type": "array", "items": {"type": "enum", "name": "N71", "namespace": "c", "symbols": ["S0"]}}
+00
+[]
+{"type":"array","items":{"name":"c.N71","type":"enum","symbols":["S0"]}}
+cffe35022b19f187
+{"type": "array", "items": {"type": "map", "values": "float"}}
+00
+[]
+{"type":"array","items":{"type":"map","values":"float"}}
+46b793d5c2469a7f
+{"type": "enum", "name": "N72", "symbols": ["S0", "S1", "S2", "S3", "S4"]}
+00
+"S0"
+{"name":"N72","type":"enum","symbols":["S0","S1","S2","S3","S4"]}
+bb5811af729bbc1f
+{"type": "map", "values": "int"}
+00
+{}
+{"type":"map","values":"int"}
+73894c53c2e239db
+"long"
+81eda0b396cae3d75d
+-3375385423356631873
+"long"
+b71df49344e154d0
+"boolean"
+01
+true
+"boolean"
+64f7d4a478fc429f
+"int"
+7e
+63
+"int"
+8f5c393f1ad57572
+"long"
+c9da96a0eacbacd257
+-3157684348514391717
+"long"
+b71df49344e154d0
+{"type": "array", "items": "long"}
+029d0300
+[-207]
+{"type":"array","items":"long"}
+715e2ea28bc91654
