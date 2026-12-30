@@ -384,7 +384,7 @@ struct Encoder {
             if from > 0 {
                 self.out.AddPart(rest, from - 1 - start, end - start)
             }
-            if from == 0 && !self.schema.addUsual(of, place, &self.out) {
+            if from == 0 && !self.addUsual(of, place) {
                 const name = self.schema.word(self.schema.field(of, place, 0))
                 discard self.fail(self.schema.nameOf(of) +
                     " needs the field \"" + name + "\"")
@@ -392,6 +392,14 @@ struct Encoder {
             }
             place += 1
         }
+    }
+
+    // Adds what the schema has for a field. Tells whether it has something.
+    fn addUsual(&self, of usize, place usize) bool {
+        var out = replace self.out with octets.New()
+        const isThere = self.schema.addUsual(of, place, &out)
+        self.out = out
+        isThere
     }
 
     fn isInOrder(self, spans usize, count usize, start usize) bool {

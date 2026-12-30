@@ -252,7 +252,9 @@ methods Values {
         const wasExtra = self.isExtra
         self.at = self.extra.Len()
         self.isExtra = true
-        discard self.schema.addUsual(of, place, &self.extra)
+        var extra = replace self.extra with octets.New()
+        discard self.schema.addUsual(of, place, &extra)
+        self.extra = extra
         self.end = self.extra.Len()
         const node = self.step(plan, step)
         self.isExtra = wasExtra
@@ -319,7 +321,9 @@ struct Decoder {
     fn Read(&self, data octets.Octets) Result<Node, String> {
         self.Values.data.Clear()
         self.Values.data.Add(data)
-        const fault = self.Values.run(self.plan, 0, data.Len())
+        const plan = replace self.plan with newPlan()
+        const fault = self.Values.run(plan, 0, data.Len())
+        self.plan = plan
         if fault != "" return .Err(fault)
         if self.Values.at < data.Len() {
             const place = format.U64(u64.From(self.Values.at))

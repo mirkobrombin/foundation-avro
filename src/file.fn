@@ -140,7 +140,9 @@ struct File {
             }
         }
         const size = self.Values.data.Len()
-        const fault = self.Values.run(self.plan, self.Values.at, size)
+        const plan = replace self.plan with newPlan()
+        const fault = self.Values.run(plan, self.Values.at, size)
+        self.plan = plan
         if fault != "" return .Err(fault)
         self.left -= 1
         if self.left == 0 && self.Values.at < size {
@@ -348,11 +350,18 @@ struct FileWriter {
         pushSize(&self.out, count)
         pushSize(&self.out, data.Len())
         self.out.Add(data)
-        self.out.Add(self.sync)
+        self.mark()
         self.Values.reset(0)
         self.count = 0
         self.start = 0
         .Ok
+    }
+
+    // Adds the bytes that end the head and every block.
+    fn mark(&self) void {
+        var out = replace self.out with octets.New()
+        out.Add(self.sync)
+        self.out = out
     }
 
     fn head(&self) void {
@@ -374,7 +383,7 @@ struct FileWriter {
             })
         self.out.Add(all)
         self.out.Push(0)
-        self.out.Add(self.sync)
+        self.mark()
     }
 
     // Returns the bytes that are ready and forgets them, to write large files

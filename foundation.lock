@@ -1,5 +1,5 @@
 format foundation.lock/v1
-root avro 0.1.0
+root avro 0.1.1
 target linux
 package bigint 0.1.0 sha256:e7f83deabe5988a5d8fd664346ddbe639b9572b34329ab01d13e3d839b00fbed registry foundation
 package bitops 0.1.2 sha256:aa03eaace72b3231ef5a5db6c35fe5a1bb31cf0ab056a30993aed044ca605188 registry foundation
@@ -15,7 +15,7 @@ package snappy 0.1.0 sha256:b9a3bd1314f08def8b43521983c9e343a6d16b69d498918bfbec
 package texts 0.1.15 sha256:961d67d441c18041d282dbe616d643eba360eaa2ec1671c8c41671858d9e9abe registry foundation
 package vec 0.1.3 sha256:b6a526821706771e865f4e45cd5e50c9e7b7e1ea757f58741f7233b5cd1fd30c registry foundation
 package xxhash 0.1.0 sha256:e6b5a41e53ecbe764d1ff32e495257c9216dfe2952512e897ee808f0523492a0 registry foundation
-package zstd 0.1.1 sha256:492d769c8d1c9bd595d1cd8ef6b7a2c205fca1df0bdda40368ee1b820bc9b281 registry foundation
+package zstd 0.1.2 sha256:42605bc05047118c631cbe8abda8c3d043f97105500dc43473299b38759e36e3 registry foundation
 edge avro bigint
 edge avro crc
 edge avro decimal
